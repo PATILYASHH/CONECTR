@@ -6,7 +6,9 @@ import 'package:intl/intl.dart';
 import '../../core/friends/friendship.dart';
 import '../../core/friends/friends_failure.dart';
 import '../../core/format/when.dart';
+import '../../core/notifications/app_notifications.dart';
 import '../../core/providers.dart';
+import '../../core/shared/shared_sync.dart';
 import '../../core/widgets/section.dart';
 import '../../core/widgets/user_avatar.dart';
 import 'find_friend_screen.dart';
@@ -44,7 +46,20 @@ class FriendsScreen extends ConsumerWidget {
                   icon: const Icon(Icons.person_add_alt_1_outlined),
                   onPressed: () => _openFind(context),
                 ),
-                const SizedBox(width: 4),
+                PopupMenuButton<void>(
+                  tooltip: 'More',
+                  itemBuilder: (_) => [
+                    PopupMenuItem<void>(
+                      onTap: () => _freshStart(context, ref),
+                      child: const ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        leading: Icon(Icons.restart_alt),
+                        title: Text('Fresh start'),
+                        subtitle: Text('Fix shared entries stuck in XPENC'),
+                      ),
+                    ),
+                  ],
+                ),
               ],
             ),
             SliverPadding(
@@ -105,6 +120,60 @@ class FriendsScreen extends ConsumerWidget {
         ),
     ];
   }
+}
+
+/// Clears what's queued and failed for shared entries and reads everything
+/// again (see [SharedSync.freshStart]) — after asking, since it cancels
+/// whatever XPENC asked to send that hasn't gone out.
+Future<void> _freshStart(BuildContext context, WidgetRef ref) async {
+  final ok = await showDialog<bool>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      icon: const Icon(Icons.restart_alt),
+      title: const Text('Fresh start?'),
+      content: const Text(
+        'For when an entry in XPENC is stuck — no Accept or Reject, or '
+        '"Sending…" that never finishes.\n\n'
+        'Anything waiting to be sent is cancelled, and everything is read '
+        'again from the server. Nothing already sent or agreed changes.\n\n'
+        'Afterwards: answer your friend\'s entries again, and tap your own '
+        'entries marked "Couldn\'t share" to send them again.',
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(ctx).pop(false),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.of(ctx).pop(true),
+          child: const Text('Fresh start'),
+        ),
+      ],
+    ),
+  );
+  if (ok != true || !context.mounted) return;
+  final messenger = ScaffoldMessenger.of(context)
+    ..hideCurrentSnackBar()
+    ..showSnackBar(const SnackBar(content: Text('Starting fresh…')));
+  final (:outcome, :cancelled) = await SharedSync(
+    announce: AppNotifications.sharedEntry,
+  ).freshStart();
+  ref.invalidate(sharedEntriesProvider);
+  final message = switch (outcome) {
+    SharedSyncOutcome.synced => cancelled == 0
+        ? 'Done — everything read again. Open XPENC to see it.'
+        : 'Done — ${cancelled == 1 ? '1 waiting change' : '$cancelled waiting changes'} '
+              'cancelled, everything read again. Open XPENC to see it.',
+    SharedSyncOutcome.unavailable =>
+      "Can't reach the server right now — nothing was changed. Try again "
+          'when you\'re online.',
+    SharedSyncOutcome.busy =>
+      'A sync is still running. Try again in a minute.',
+    SharedSyncOutcome.signedOut => 'Sign in first.',
+  };
+  messenger
+    ..hideCurrentSnackBar()
+    ..showSnackBar(SnackBar(content: Text(message)));
 }
 
 void _openFind(BuildContext context) {

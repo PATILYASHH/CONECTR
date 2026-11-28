@@ -18,13 +18,18 @@ class SharedApiException implements Exception {
   /// `entry_locked`, `entry_changed`, …
   final String message;
 
-  /// Retrying won't help — the request itself is refused. Anything else
-  /// (5xx, rate limits) is worth another try.
+  /// Retrying won't help — the request itself is refused: a function's own
+  /// refusal or a broken constraint (PostgREST answers those with 400, or
+  /// 409 for unique and foreign-key ones). Anything else is worth another
+  /// try and stays queued — 5xx and rate limits, but also 404 and 403,
+  /// which mean the server isn't ready for the request yet (the migration
+  /// not run, PostgREST not reloaded after it, a grant missing), not that
+  /// the request is wrong.
   bool get permanent =>
-      statusCode >= 400 &&
-      statusCode < 500 &&
-      statusCode != 408 &&
-      statusCode != 429;
+      statusCode == 400 ||
+      statusCode == 409 ||
+      statusCode == 413 ||
+      statusCode == 422;
 
   @override
   String toString() => 'SharedApiException($statusCode): $message';
@@ -49,15 +54,42 @@ class SharedApi {
     'Content-Type': 'application/json',
   };
 
+  /// Rows per request. PostgREST caps a response at its `max-rows` (1000 on
+  /// Supabase by default) without saying so, so reading stops only at an
+  /// empty page — a short one may just be that cap.
+  static const entriesPage = 1000;
+
+  /// Every entry this account can see, oldest first. All of them: XPENC
+  /// takes an entry missing here as gone from the server, and lets it go.
+  ///
+  /// Paged by id rather than offset, so an entry deleted between two pages
+  /// can't shift the rest and make one go unread.
   Future<List<SharedEntry>> fetchEntries(String token) async {
-    final rows = await _get(token, 'shared_entries', {
-      'select': '*',
-      'order': 'created_at.asc',
+    final rows = <Map<String, dynamic>>[];
+    String? after;
+    while (true) {
+      final page =
+          await _get(token, 'shared_entries', {
+                'select': '*',
+                'order': 'id.asc',
+                'limit': '$entriesPage',
+                'id': ?(after == null ? null : 'gt.$after'),
+              })
+              as List<dynamic>;
+      if (page.isEmpty) break;
+      rows.addAll(page.cast<Map<String, dynamic>>());
+      after = rows.last['id'] as String;
+    }
+    final entries = [for (final row in rows) SharedEntry.fromJson(row)];
+    final createdAt = {
+      for (final row in rows)
+        row['id'] as String: DateTime.parse(row['created_at'] as String),
+    };
+    entries.sort((a, b) {
+      final byTime = createdAt[a.id]!.compareTo(createdAt[b.id]!);
+      return byTime != 0 ? byTime : a.id.compareTo(b.id);
     });
-    return [
-      for (final row in rows as List<dynamic>)
-        SharedEntry.fromJson(row as Map<String, dynamic>),
-    ];
+    return entries;
   }
 
   /// The account's username (null before it picks one) and its accepted

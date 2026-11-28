@@ -65,6 +65,52 @@ class SharedSync {
     }
   }
 
+  /// The way out when XPENC is stuck — an answer stuck on "Sending your
+  /// answer…" with no Accept or Reject, an entry stuck on "Sending": forgets
+  /// past failures, cancels everything queued that hasn't gone out, and
+  /// reads everything again from the server.
+  ///
+  /// Cancelled ops are recorded as failed (`reset`), so XPENC shows its own
+  /// entries as "Couldn't share — tap to try again" and a friend's entry
+  /// gets its Accept and Reject back. Nothing on the server changes.
+  ///
+  /// Only when it can reach the server: offline, nothing is touched, and
+  /// it comes back [SharedSyncOutcome.unavailable].
+  Future<({SharedSyncOutcome outcome, int cancelled})> freshStart({
+    Duration wait = const Duration(seconds: 45),
+  }) async {
+    try {
+      return await SyncLock.run(
+        _freshStart,
+        lock: SyncLock.sharedName,
+        wait: wait,
+      );
+    } on SyncBusyException {
+      return (outcome: SharedSyncOutcome.busy, cancelled: 0);
+    }
+  }
+
+  Future<({SharedSyncOutcome outcome, int cancelled})> _freshStart() async {
+    final token = await _tokens();
+    if (token is TokenUnavailable) {
+      return (outcome: SharedSyncOutcome.unavailable, cancelled: 0);
+    }
+    var cancelled = 0;
+    if (token is HaveToken) {
+      // Can't be reached at all (paused project, no network behind the
+      // token): leave everything as it is rather than cancel blind.
+      try {
+        await _api.fetchEntries(token.accessToken);
+      } on Exception {
+        return (outcome: SharedSyncOutcome.unavailable, cancelled: 0);
+      }
+      await _files.clearFailures();
+      cancelled = (await _files.outbox()).length;
+      await _files.dropOutbox('reset');
+    }
+    return (outcome: await _run(), cancelled: cancelled);
+  }
+
   Future<SharedSyncOutcome> _run() async {
     var token = await _tokens();
     if (token is SignedOut) {

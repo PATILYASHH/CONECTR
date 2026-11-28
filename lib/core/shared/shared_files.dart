@@ -105,6 +105,9 @@ class SharedFiles {
     ];
   }
 
+  /// Forgets every failure recorded so far — a fresh start.
+  Future<void> clearFailures() => _writeJson(_failedFile, const <Object>[]);
+
   /// Signing out: nothing queued may go out later under another account.
   Future<void> dropOutbox(String code) async {
     for (final queued in await outbox()) {

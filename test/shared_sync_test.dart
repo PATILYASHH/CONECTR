@@ -103,6 +103,86 @@ void main() {
   );
 
   test(
+    'a server not ready for it (404: migration not run) keeps the op queued',
+    () async {
+      await queue('0001-a', add('op-0001-add', 'ref-dinner'));
+      api.failNext = SharedApiException(404, 'Could not find the function');
+
+      expect(await sync().run(), SharedSyncOutcome.unavailable);
+      expect((await files.outbox()).length, 1);
+      expect(await files.readFailures(), isEmpty);
+
+      expect(await sync().run(), SharedSyncOutcome.synced);
+      expect(api.applied, ['add ref-dinner']);
+    },
+  );
+
+  group('fresh start', () {
+    Map<String, dynamic> respond(String opId) => {
+      'opId': opId,
+      'type': 'respond',
+      'entryId': 'e1',
+      'accept': true,
+      'version': 1,
+    };
+
+    test(
+      'cancels a stuck queue, forgets old failures and reads everything again',
+      () async {
+        api.rows.add(_row('e1', createdBy: 'ana', version: 1));
+        // A refusal from before, and a queue stuck behind a server error.
+        await queue('0001-a', add('op-0001-add', 'ref-old'));
+        api.failNext = SharedApiException(400, 'not_friends');
+        await sync().run();
+        await queue('0002-b', add('op-0002-add', 'ref-dinner'));
+        await queue('0003-c', respond('op-0003-respond'));
+        api.failNext = SharedApiException(503, 'unavailable');
+        expect(await sync().run(), SharedSyncOutcome.unavailable);
+        expect((await files.outbox()).length, 2);
+
+        final result = await sync().freshStart();
+
+        expect(result.outcome, SharedSyncOutcome.synced);
+        expect(result.cancelled, 2);
+        expect(await files.outbox(), isEmpty);
+        expect(api.applied, isEmpty); // Nothing sent on the way.
+        final shared = await snapshot();
+        final failed = (shared['failed'] as List).cast<Map<String, dynamic>>();
+        // The old refusal is gone; the cancelled ones say so, so XPENC
+        // offers "tap to try again" on its entry.
+        expect(failed.map((f) => f['error']), ['reset', 'reset']);
+        expect(failed.first, containsPair('clientRef', 'ref-dinner'));
+        expect(failed.last, containsPair('entryId', 'e1'));
+        // The friend's entry is still there, pending — to answer again.
+        final entry = (shared['entries'] as List).single as Map;
+        expect(entry['status'], 'pending');
+      },
+    );
+
+    test('touches nothing when the server can\'t be reached', () async {
+      await queue('0001-a', add('op-0001-add', 'ref-dinner'));
+      api.unreachable = true;
+
+      final result = await sync().freshStart();
+
+      expect(result.outcome, SharedSyncOutcome.unavailable);
+      expect(result.cancelled, 0);
+      expect((await files.outbox()).length, 1);
+      expect(await files.readFailures(), isEmpty);
+    });
+
+    test('touches nothing offline', () async {
+      await queue('0001-a', add('op-0001-add', 'ref-dinner'));
+      token = const TokenUnavailable();
+
+      final result = await sync().freshStart();
+
+      expect(result.outcome, SharedSyncOutcome.unavailable);
+      expect((await files.outbox()).length, 1);
+    });
+  });
+
+  test(
     'a refused op is set aside with its reason, and the rest goes on',
     () async {
       await queue('0001-a', add('op-0001-add', 'ref-dinner'));
@@ -229,10 +309,13 @@ class _FakeApi implements SharedApi {
     }
   }
 
+  /// Every read fails while set — the server can't be reached.
+  bool unreachable = false;
+
   @override
-  Future<List<SharedEntry>> fetchEntries(String token) async => [
-    for (final r in rows) SharedEntry.fromJson(r),
-  ];
+  Future<List<SharedEntry>> fetchEntries(String token) async => unreachable
+      ? throw SharedApiException(503, 'unavailable')
+      : [for (final r in rows) SharedEntry.fromJson(r)];
 
   @override
   Future<({String? username, List<Profile> friends})> fetchFriends(
