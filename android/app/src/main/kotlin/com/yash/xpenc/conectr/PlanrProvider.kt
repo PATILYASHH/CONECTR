@@ -8,7 +8,9 @@ import android.content.pm.PackageManager
 import android.database.Cursor
 import android.net.Uri
 import android.os.Bundle
+import android.os.ParcelFileDescriptor
 import java.io.File
+import java.io.FileNotFoundException
 import org.json.JSONObject
 
 /**
@@ -19,10 +21,13 @@ import org.json.JSONObject
  *   money lent or borrowed — as XPENC last handed them over
  *   (`XpencProvider.call("dues")`, kept in `xpenc/dues.json`). `json` is null
  *   while XPENC isn't sharing them. PLANR turns each into a reminder.
- * - `call("confirmImport", sha, {at})`: PLANR took in the backup Connector
- *   pulled into its folder (`planr_backup.json`) — [sha] its git blob sha,
- *   `at` when. Kept in `planr/imported.json` for the next sync to apply,
- *   which counts it only if it's the very file pulled
+ * - `call("pendingBackup")`: `planr/inbox.json` — the backup pulled from
+ *   another phone waiting for PLANR, and which file this phone's data is
+ *   built on (`inboxFor` in `xpenc_inbox.dart`; the same shape as XPENC's).
+ * - `openFile(…/pending-backup)`: that backup itself, read-only.
+ * - `call("confirmImport", sha, {at})`: PLANR took it in — [sha] its git
+ *   blob sha, `at` when. Kept in `planr/imported.json` for the next sync to
+ *   apply, which counts it only for the very file waiting
  *   (`BackupSyncService.applyXpencImport`).
  * - Changes: `notifyChange(content://com.yash.xpenc.conectr.planr)`, watched
  *   by PLANR while it runs.
@@ -40,6 +45,11 @@ class PlanrProvider : ContentProvider() {
         val context = context ?: return null
         if (method !in METHODS) return null
         if (!callerIsPlanr(context)) throw SecurityException("Only PLANR may read this.")
+        if (method == "pendingBackup") {
+            return Bundle().apply {
+                putString("json", planrFile(context, INBOX).takeIf { it.exists() }?.readText())
+            }
+        }
         if (method == "confirmImport") {
             return Bundle().apply { putBoolean("ok", recordImport(context, arg, extras?.getLong("at") ?: 0L)) }
         }
@@ -49,11 +59,23 @@ class PlanrProvider : ContentProvider() {
         return Bundle().apply { putString("json", file.takeIf { it.exists() }?.readText()) }
     }
 
+    /** The pulled backup, read-only, for PLANR alone. */
+    override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor? {
+        val context = context ?: return null
+        if (uri.path != "/pending-backup" || mode != "r") throw FileNotFoundException(uri.toString())
+        if (!callerIsPlanr(context)) throw SecurityException("Only PLANR may read this.")
+        val file = planrFile(context, PENDING)
+        if (!file.exists()) throw FileNotFoundException("No backup waiting.")
+        return ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
+    }
+
+    private fun planrFile(context: Context, name: String) = File(File(context.filesDir, "planr"), name)
+
     /** Written like `XpencProvider.confirmImport`: `{"sha": …, "at": ms}`. */
     private fun recordImport(context: Context, sha: String?, at: Long): Boolean {
         if (sha == null || !SHA.matches(sha) || at <= 0L) return false
         val dir = File(context.filesDir, "planr").apply { mkdirs() }
-        val record = File(dir, "imported.json")
+        val record = File(dir, IMPORTED)
         val temp = File(record.path + ".tmp")
         temp.writeText(JSONObject().put("sha", sha).put("at", at).toString())
         if (!temp.renameTo(record)) {
@@ -111,7 +133,8 @@ class PlanrProvider : ContentProvider() {
         sortOrder: String?,
     ): Cursor? = null
 
-    override fun getType(uri: Uri): String? = null
+    override fun getType(uri: Uri): String? =
+        if (uri.path == "/pending-backup") "application/json" else null
 
     override fun insert(uri: Uri, values: ContentValues?): Uri? = null
 
@@ -128,7 +151,12 @@ class PlanrProvider : ContentProvider() {
         /** Keep in step with `Conectr.AUTHORITY` in PLANR. */
         private const val AUTHORITY = "com.yash.xpenc.conectr.planr"
         private const val PLANR_PACKAGE = "com.exosynk.planr"
-        private val METHODS = setOf("dues", "confirmImport")
+        private val METHODS = setOf("dues", "pendingBackup", "confirmImport")
+
+        // Written by `FileXpencInbox` (dir `planr`), in filesDir.
+        private const val INBOX = "inbox.json"
+        private const val PENDING = "pending_backup.json"
+        private const val IMPORTED = "imported.json"
         private val SHA = Regex("^[0-9a-f]{40}$")
         private const val XPENC_PACKAGE = "com.yash.xpenc"
         private const val PIN_PREFS = "planr_pin"

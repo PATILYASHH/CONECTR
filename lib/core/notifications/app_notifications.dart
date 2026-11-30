@@ -70,8 +70,9 @@ class AppNotifications {
               'this phone has changes of its own. Backups from this phone '
               'wait until then.',
         SyncApp.planr =>
-          'Open PLANR and tap "Use it here" to take it in. Backups from '
-              'this phone wait until then.',
+          'Open PLANR to take it in — it does by itself, or asks first if '
+              'this phone has changes of its own. Backups from this phone '
+              'wait until then.',
       },
     );
   }

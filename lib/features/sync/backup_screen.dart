@@ -199,7 +199,10 @@ Future<void> _pull(BuildContext context, WidgetRef ref, SyncApp app) {
         .read(backupControllerProvider(app).notifier)
         .pullLatest();
     return switch (result) {
-      Pulled() => 'Saved to the folder as ${app.pulledFile}.',
+      Pulled() =>
+        app.pullsIntoFolder
+            ? 'Saved to the folder as ${app.pulledFile}.'
+            : 'Ready for ${app.name}: open it and it takes it in.',
       NothingRemote() => 'Nothing in ${_dest(ref).label} yet.',
       PullNotNeeded() => 'Already up to date.',
     };
@@ -536,9 +539,8 @@ String _howToImport(SyncApp app) => switch (app) {
         'Backup & Restore → Import from file (${app.pulledFile}), then tap '
         '"I\'ve imported it".',
   SyncApp.planr =>
-    'Open PLANR: it offers the newer data — tap "Use it here" and PLANR '
-        'tells Connector by itself. (Saved in its folder as '
-        '${app.pulledFile}.)',
+    'Open PLANR and it takes it in by itself — or asks first, if this '
+        'phone has changes of its own.',
 };
 
 class _FactTile extends StatelessWidget {

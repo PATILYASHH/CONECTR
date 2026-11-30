@@ -12,6 +12,7 @@ enum SyncApp {
     cloudFolder: 'XPENC BACKUP',
     cloudFile: 'xpenc_backup.json',
     pulledFile: 'xpenc_backup.json',
+    pullsIntoFolder: true,
     localFolderHint: '"Download/BACKUP XPENC"',
     makeBackupHint: 'In XPENC: Settings → Backup & Restore → Backup now.',
     folderSetupHint:
@@ -27,6 +28,7 @@ enum SyncApp {
     cloudFolder: 'PLANR BACKUP',
     cloudFile: 'planr_backup.json',
     pulledFile: 'planr_backup.json',
+    pullsIntoFolder: false,
     localFolderHint: "PLANR's auto-backup folder",
     makeBackupHint:
         'In PLANR: Settings → Backup & sync → turn on Auto-backup & sync '
@@ -45,6 +47,7 @@ enum SyncApp {
     required this.cloudFolder,
     required this.cloudFile,
     required this.pulledFile,
+    required this.pullsIntoFolder,
     required this.localFolderHint,
     required this.makeBackupHint,
     required this.folderSetupHint,
@@ -65,6 +68,11 @@ enum SyncApp {
   /// app's own folder — never one of the app's own names, so it's never
   /// mistaken for this phone's newest backup and pushed back up.
   final String pulledFile;
+
+  /// Whether a pulled backup is also saved into the app's folder, for an
+  /// app that can "Import from file" (XPENC). PLANR takes it only from
+  /// Connector's inbox (`PlanrProvider`), by itself or after asking.
+  final bool pullsIntoFolder;
   final String localFolderHint;
   final String makeBackupHint;
   final String folderSetupHint;

@@ -83,9 +83,10 @@ class _ConnectDriveScreenState extends ConsumerState<ConnectDriveScreen> {
             ),
             const SizedBox(height: 12),
             Text(
-              'Connector keeps XPENC\'s backups in a folder called '
-              '"${DriveBackupStore.folderName}" in your Drive. It can only '
-              'see files it made there — never the rest of your Drive.',
+              'Connector keeps your apps\' backups in one folder called '
+              '"${DriveBackupStore.rootFolderName}" in your Drive, a folder '
+              'per app inside. It can only see files it made there — never '
+              'the rest of your Drive.',
               textAlign: TextAlign.center,
               style: theme.textTheme.bodyMedium?.copyWith(color: muted),
             ),

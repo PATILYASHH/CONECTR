@@ -331,7 +331,9 @@ class BackupSyncService {
     // since — confirming the import later vouches for this version's data.
     final bytes = await _backups.download(remote);
     if (bytes == null) return NothingRemote();
-    await _folder.writeRestoredBackup(folderUri, app.pulledFile, bytes);
+    if (app.pullsIntoFolder) {
+      await _folder.writeRestoredBackup(folderUri, app.pulledFile, bytes);
+    }
     await _update((s) {
       s.lastCheckAt = now;
       s.lastPullAt = now;
