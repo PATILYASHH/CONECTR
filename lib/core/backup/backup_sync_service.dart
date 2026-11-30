@@ -1,6 +1,6 @@
 import 'package:saf_util/saf_util_platform_interface.dart' show SafDocumentFile;
 
-import '../config/app_config.dart';
+import '../apps/sync_app.dart';
 import '../device/device_identity.dart';
 import '../storage/secure_store.dart';
 import '../xpenc/xpenc_inbox.dart';
@@ -70,7 +70,12 @@ class BackupSyncService {
     required this._store,
     required this._device,
     this._inbox,
+    this.app = SyncApp.xpenc,
   });
+
+  /// Whose backups these are: which files in the folder count, where they
+  /// go in the cloud, and which stored state is this app's.
+  final SyncApp app;
 
   final BackupStore _backups;
   final BackupFolderService _folder;
@@ -88,13 +93,39 @@ class BackupSyncService {
   /// there's nothing for auto-sync to do, and that isn't an error worth
   /// reporting.
   Future<bool> isSetUp() async =>
-      await _backups.isConnected() && await _store.getBackupFolderUri() != null;
+      await _backups.isConnected() &&
+      await _store.getBackupFolderUri(app: app) != null;
 
-  /// The newest file XPENC has written to the folder, or null.
+  Future<SyncState> _update(void Function(SyncState s) change) =>
+      _store.updateSyncState(change, app: app);
+
+  /// A backup in the cloud holding exactly the data this phone's is built
+  /// on isn't new data from anywhere — the same backup carried over into
+  /// `EXOBACKUPS`, say, or uploaded again. Taken as the base, so the rules
+  /// see this phone as in step with it instead of asking for an import.
+  Future<SyncState> _adoptSameContent(
+    RemoteBackup? remote,
+    SyncState state,
+  ) async {
+    final base = state.baseFileSha;
+    if (remote == null ||
+        base == null ||
+        remote.versionId == state.baseVersionId ||
+        remote.versionId == state.lastPulledVersionId) {
+      return state;
+    }
+    if (await _backups.contentShaOf(remote) != base) return state;
+    return _update((s) {
+      s.baseVersionId = remote.versionId;
+      s.baseCommittedAt = remote.committedAt;
+    });
+  }
+
+  /// The newest file the app has written to its folder, or null.
   Future<SafDocumentFile?> newestLocalBackup() async {
-    final folderUri = await _store.getBackupFolderUri();
+    final folderUri = await _store.getBackupFolderUri(app: app);
     if (folderUri == null) return null;
-    return _folder.findLatestBackupFile(folderUri);
+    return _folder.findLatestBackupFile(folderUri, app: app);
   }
 
   static DateTime modifiedAt(SafDocumentFile file) =>
@@ -119,11 +150,11 @@ class BackupSyncService {
   }) async {
     await applyXpencImport();
     final folderUri = await _folderUri();
-    final local = await _folder.findLatestBackupFile(folderUri);
+    final local = await _folder.findLatestBackupFile(folderUri, app: app);
     if (local == null) return NoLocalBackup();
     final localModified = modifiedAt(local);
 
-    final state = await _store.getSyncState();
+    var state = await _store.getSyncState(app: app);
     final handled = state.lastHandledLocalModified;
     if (!manual && handled != null && !localModified.isAfter(handled)) {
       return UploadNotNeeded();
@@ -131,6 +162,7 @@ class BackupSyncService {
 
     await _backups.ensureReady();
     final remote = await _backups.latest();
+    state = await _adoptSameContent(remote, state);
     if (!overwriteNewer) {
       final verdict = uploadVerdict(
         localModified,
@@ -141,7 +173,7 @@ class BackupSyncService {
         baseCommittedAt: state.baseCommittedAt,
       );
       if (verdict != UploadVerdict.upload) {
-        await _store.updateSyncState((s) {
+        await _update((s) {
           s.lastCheckAt = DateTime.now().toUtc();
           s.remote = remote;
           // Settled until XPENC writes something newer — or, if blocked,
@@ -162,7 +194,7 @@ class BackupSyncService {
         ? null
         : await _backups.contentShaOf(remote);
     if (checkedSha != null && checkedSha == gitBlobSha(bytes)) {
-      await _store.updateSyncState((s) {
+      await _update((s) {
         s.lastHandledLocalModified = localModified;
         s.lastCheckAt = DateTime.now().toUtc();
         s.remote = remote;
@@ -185,7 +217,7 @@ class BackupSyncService {
     // backup that nobody looked at.
     final uploaded = await _backups.upload(bytes, meta, replacing: remote);
     final now = DateTime.now().toUtc();
-    await _store.updateSyncState((s) {
+    await _update((s) {
       s.lastUploadAt = now;
       s.lastHandledLocalModified = localModified;
       s.lastCheckAt = now;
@@ -211,7 +243,7 @@ class BackupSyncService {
   /// XPENC's own report, read later; backups it wrote since hold new data.
   Future<void> confirmImported(String versionId, {DateTime? at}) async {
     final when = (at ?? DateTime.now()).toUtc();
-    await _store.updateSyncState((s) {
+    await _update((s) {
       s.baseVersionId = versionId;
       // The server time of what's now the base, when it's known here.
       final base = s.pendingImport?.versionId == versionId
@@ -238,7 +270,7 @@ class BackupSyncService {
   Future<void> applyXpencImport() async {
     final report = await _inbox?.takeImport();
     if (report == null) return;
-    final state = await _store.getSyncState();
+    final state = await _store.getSyncState(app: app);
     final pending = state.pendingImport;
     if (pending == null || state.pendingImportSha != report.sha) return;
     await confirmImported(pending.versionId, at: report.at);
@@ -249,7 +281,7 @@ class BackupSyncService {
   /// Confirms the pending import only if that's the very file Connector
   /// pulled — anything else XPENC imported isn't the data that came down.
   Future<ImportHandoff> confirmImportedFile(String sha) async {
-    final state = await _store.getSyncState();
+    final state = await _store.getSyncState(app: app);
     final pending = state.pendingImport;
     if (pending == null) return ImportHandoff.nothingPending;
     if (state.pendingImportSha != sha) return ImportHandoff.differentFile;
@@ -269,11 +301,14 @@ class BackupSyncService {
     final remote = await _backups.latest();
     final now = DateTime.now().toUtc();
     if (remote == null) {
-      await _store.updateSyncState((s) => s.lastCheckAt = now);
+      await _update((s) => s.lastCheckAt = now);
       return NothingRemote();
     }
 
-    final state = await _store.getSyncState();
+    final state = await _adoptSameContent(
+      remote,
+      await _store.getSyncState(app: app),
+    );
     if (!force) {
       final pull = shouldPull(
         remote,
@@ -283,7 +318,7 @@ class BackupSyncService {
         baseCommittedAt: state.baseCommittedAt,
       );
       if (!pull) {
-        await _store.updateSyncState((s) {
+        await _update((s) {
           s.lastCheckAt = now;
           s.remote = remote;
           s.clearProblem();
@@ -296,12 +331,8 @@ class BackupSyncService {
     // since — confirming the import later vouches for this version's data.
     final bytes = await _backups.download(remote);
     if (bytes == null) return NothingRemote();
-    await _folder.writeRestoredBackup(
-      folderUri,
-      AppConfig.backupFileName,
-      bytes,
-    );
-    await _store.updateSyncState((s) {
+    await _folder.writeRestoredBackup(folderUri, app.pulledFile, bytes);
+    await _update((s) {
       s.lastCheckAt = now;
       s.lastPullAt = now;
       s.lastPulledVersionId = remote.versionId;
@@ -314,7 +345,7 @@ class BackupSyncService {
     return Pulled(remote);
   }
 
-  Future<SyncState> state() => _store.getSyncState();
+  Future<SyncState> state() => _store.getSyncState(app: app);
 
   /// A "Reconnect" problem recorded earlier — usually by the background
   /// job — asked about again, in one request and without waiting for a
@@ -323,9 +354,9 @@ class BackupSyncService {
   /// the destination accepts this phone after all. Throws if it can't be
   /// reached.
   Future<void> recheckAccess() async {
-    if (!(await _store.getSyncState()).problemNeedsReconnect) return;
+    if (!(await _store.getSyncState(app: app)).problemNeedsReconnect) return;
     if (await _backups.accessWorks() != true) return;
-    await _store.updateSyncState((s) {
+    await _update((s) {
       if (s.problemNeedsReconnect) s.clearProblem();
     });
   }
@@ -337,18 +368,18 @@ class BackupSyncService {
     if (inbox == null) return;
     try {
       await inbox.publish(
-        await _store.getSyncState(),
+        await _store.getSyncState(app: app),
         pendingBytes: pendingBytes,
       );
     } catch (_) {}
   }
 
   Future<String> _folderUri() async {
-    final folderUri = await _store.getBackupFolderUri();
+    final folderUri = await _store.getBackupFolderUri(app: app);
     if (folderUri == null) {
       throw SyncSetupException(
-        'No backup folder chosen yet. Point Connector at XPENC\'s '
-        '"Download/BACKUP XPENC" folder first.',
+        'No backup folder chosen yet. Point Connector at '
+        '${app.localFolderHint} first.',
       );
     }
     return folderUri;

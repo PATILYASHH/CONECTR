@@ -7,6 +7,7 @@ import '../../core/backup/backup_sync_service.dart';
 import '../../core/backup/import_links.dart';
 import '../../core/backup/sync_failure.dart';
 import '../../core/backup/sync_lock.dart';
+import '../../core/apps/sync_app.dart';
 import '../../core/providers.dart';
 import '../connections/connections_screen.dart';
 import '../home/home_tab.dart';
@@ -36,7 +37,7 @@ void listenForImportLinks(ProviderContainer container) {
           ? ImportHandoff.differentFile
           : await SyncLock.run(
               () => container
-                  .read(backupSyncServiceProvider)
+                  .read(backupSyncServiceProvider(SyncApp.xpenc))
                   .confirmImportedFile(sha),
               wait: const Duration(minutes: 1),
             );
@@ -47,8 +48,9 @@ void listenForImportLinks(ProviderContainer container) {
 
     container.read(homeTabProvider.notifier).select(HomeTab.connections);
     _showXpencPage(container);
-    if (container.exists(backupControllerProvider)) {
-      await container.read(backupControllerProvider.notifier).refresh();
+    final xpenc = backupControllerProvider(SyncApp.xpenc);
+    if (container.exists(xpenc)) {
+      await container.read(xpenc.notifier).refresh();
     }
     await WidgetsBinding.instance.endOfFrame;
     appMessengerKey.currentState

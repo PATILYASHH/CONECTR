@@ -55,6 +55,11 @@ class GithubApi {
     'X-GitHub-Api-Version': '2022-11-28',
   };
 
+  /// [path] for a URL, each segment encoded: `XPENC BACKUP/x.json` →
+  /// `XPENC%20BACKUP/x.json`. The slashes stay, as GitHub expects.
+  static String encodePath(String path) =>
+      path.split('/').map(Uri.encodeComponent).join('/');
+
   Future<String> getAuthenticatedLogin(String token) async {
     final res = await http.get(
       Uri.parse('$_baseUrl/user'),
@@ -90,7 +95,9 @@ class GithubApi {
   Future<void> createPrivateRepo(
     String token,
     String repoName, {
-    String description = 'XPENC backup data. Managed by the Connector app.',
+    String description =
+        'Backups of your ExoSynk apps (XPENC, PLANR…), a folder each. '
+        'Managed by the Connector app.',
   }) async {
     final res = await http.post(
       Uri.parse('$_baseUrl/user/repos'),
@@ -121,7 +128,7 @@ class GithubApi {
     String? ref,
   }) async {
     final uri = Uri.parse(
-      '$_baseUrl/repos/$owner/$repo/contents/$path',
+      '$_baseUrl/repos/$owner/$repo/contents/${encodePath(path)}',
     ).replace(queryParameters: ref == null ? null : {'ref': ref});
     final res = await http.get(
       uri,
@@ -161,7 +168,7 @@ class GithubApi {
   }) async {
     final res = await http.get(
       Uri.parse(
-        '$_baseUrl/repos/$owner/$repo/contents/$path',
+        '$_baseUrl/repos/$owner/$repo/contents/${encodePath(path)}',
       ).replace(queryParameters: {'ref': ref}),
       headers: {
         ..._headers(token),
@@ -217,7 +224,7 @@ class GithubApi {
     String? existingSha,
   }) async {
     final res = await http.put(
-      Uri.parse('$_baseUrl/repos/$owner/$repo/contents/$path'),
+      Uri.parse('$_baseUrl/repos/$owner/$repo/contents/${encodePath(path)}'),
       headers: _headers(token),
       body: jsonEncode({
         'message': commitMessage,

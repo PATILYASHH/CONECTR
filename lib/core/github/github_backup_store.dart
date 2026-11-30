@@ -1,5 +1,6 @@
 import 'dart:typed_data';
 
+import '../apps/sync_app.dart';
 import '../backup/backup_destination.dart';
 import '../backup/backup_meta.dart';
 import '../backup/backup_store.dart';
@@ -8,16 +9,22 @@ import '../config/app_config.dart';
 import '../storage/secure_store.dart';
 import 'github_api.dart';
 
-/// Backups as commits of one file in the user's private `XPENC-BACKUP`
-/// repo. A version is a commit; the commit message carries [BackupMeta].
+/// Backups as commits of one file per app in the user's private
+/// `EXOBACKUPS` repo — `XPENC BACKUP/xpenc_backup.json`,
+/// `PLANR BACKUP/planr_backup.json` — so every app shares one repo. A
+/// version is a commit; the commit message carries [BackupMeta].
 class GithubBackupStore implements BackupStore {
-  GithubBackupStore(this._github, this._store);
+  GithubBackupStore(this._github, this._store, {this.app = SyncApp.xpenc});
 
   final GithubApi _github;
   final SecureStore _store;
+  final SyncApp app;
 
   static const _repo = AppConfig.backupRepoName;
-  static const _path = AppConfig.backupFileName;
+  String get _path => app.repoPath;
+
+  /// The old repo was looked at this run; see [_carryOverLegacy].
+  bool _legacyChecked = false;
 
   /// Blob shas already looked up this run — `contentShaOf` and `upload`
   /// ask about the same commit.
@@ -71,13 +78,56 @@ class GithubBackupStore implements BackupStore {
   @override
   Future<RemoteBackup?> latest() async {
     final ctx = await _context();
-    final commit = await _github.getLatestCommit(
+    final commit =
+        await _github.getLatestCommit(ctx.token, ctx.owner, _repo, _path) ??
+        await _carryOverLegacy(ctx);
+    return commit == null ? null : _toRemote(commit);
+  }
+
+  /// XPENC's backups lived in their own `XPENC-BACKUP` repo before
+  /// `EXOBACKUPS`. The first time `EXOBACKUPS` has no XPENC backup, the old
+  /// repo's latest is copied in — the same bytes and the same Connector
+  /// trailers — so nothing is lost, and phones that were in step stay in
+  /// step (same content; see `BackupSyncService`). The old repo is left
+  /// exactly as it was.
+  Future<GithubCommit?> _carryOverLegacy(
+    ({String token, String owner}) ctx,
+  ) async {
+    if (app != SyncApp.xpenc || _legacyChecked) return null;
+    _legacyChecked = true;
+    const legacyRepo = AppConfig.legacyBackupRepoName;
+    const legacyPath = AppConfig.backupFileName;
+    final legacy = await _github.getLatestCommit(
       ctx.token,
       ctx.owner,
-      _repo,
-      _path,
+      legacyRepo,
+      legacyPath,
     );
-    return commit == null ? null : _toRemote(commit);
+    if (legacy == null) return null;
+    final file = await _github.getFile(
+      ctx.token,
+      ctx.owner,
+      legacyRepo,
+      legacyPath,
+      ref: legacy.sha,
+    );
+    if (file == null) return null;
+    if (!await _github.repoExists(ctx.token, ctx.owner, _repo)) {
+      await _github.createPrivateRepo(ctx.token, _repo);
+    }
+    try {
+      return await _github.putFile(
+        ctx.token,
+        ctx.owner,
+        _repo,
+        _path,
+        contentBytes: file.contentBytes,
+        commitMessage: legacy.message,
+      );
+    } on GithubConflictException {
+      // Another phone carried it over first: that copy is the one.
+      return _github.getLatestCommit(ctx.token, ctx.owner, _repo, _path);
+    }
   }
 
   @override

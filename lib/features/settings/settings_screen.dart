@@ -10,6 +10,7 @@ import '../../core/backup/sync_rules.dart';
 import '../../core/config/app_config.dart';
 import '../../core/config/links.dart';
 import '../../core/notifications/app_notifications.dart';
+import '../../core/apps/sync_app.dart';
 import '../../core/providers.dart';
 import '../../core/theme/theme_mode.dart';
 import '../../core/widgets/section.dart';
@@ -34,13 +35,16 @@ class SettingsScreen extends ConsumerWidget {
     final connected = ref.watch(backupConnectedProvider).value ?? false;
     final login = ref.watch(githubLoginProvider).value;
     final driveEmail = ref.watch(driveEmailProvider).value;
-    final folderUri = ref.watch(backupFolderUriProvider).value;
+    final folders = {
+      for (final app in SyncApp.values)
+        app: ref.watch(backupFolderUriProvider(app)).value,
+    };
     final settings =
         ref.watch(autoSyncSettingsProvider).value ?? AutoSyncSettings.defaults;
     final deviceName = ref.watch(deviceNameProvider).value;
     final version = ref.watch(_versionProvider).value;
     final themeMode = ref.watch(themeModeProvider);
-    final backupReady = connected && folderUri != null;
+    final backupReady = connected && folders.values.any((f) => f != null);
 
     return Scaffold(
       body: CustomScrollView(
@@ -104,16 +108,16 @@ class SettingsScreen extends ConsumerWidget {
                       leading: Icon(destination?.icon ?? Icons.cloud_off),
                       title: Text(destination?.label ?? 'Not chosen yet'),
                       subtitle: Text(switch (destination) {
-                        null => 'Choose where XPENC backs up',
+                        null => 'Choose where your apps back up',
                         BackupDestination.github =>
                           connected
                               ? '${login == null ? '' : '@$login · '}'
-                                    '${AppConfig.backupRepoName} · private repo'
+                                    '${AppConfig.backupRepoName} · one private repo, a folder per app'
                               : 'Not connected on this phone',
                         BackupDestination.googleDrive =>
                           driveEmail == null
                               ? 'Not connected on this phone'
-                              : '$driveEmail · XPENC Backup folder',
+                              : '$driveEmail · ${AppConfig.backupRepoName} folder',
                         BackupDestination.exoCloud =>
                           connected
                               ? 'End-to-end encrypted · free during beta'
@@ -157,14 +161,16 @@ class SettingsScreen extends ConsumerWidget {
                         ),
                         onTap: () => _showRecoveryKey(context, ref),
                       ),
-                    if (folderUri != null)
-                      ListTile(
-                        leading: const Icon(Icons.folder_open),
-                        title: const Text('Backup folder'),
-                        subtitle: Text(_folderLabel(folderUri)),
-                        trailing: const Icon(Icons.chevron_right),
-                        onTap: () => _changeFolder(ref),
-                      ),
+                    for (final MapEntry(key: app, value: uri)
+                        in folders.entries)
+                      if (uri != null)
+                        ListTile(
+                          leading: const Icon(Icons.folder_open),
+                          title: Text('${app.name} backup folder'),
+                          subtitle: Text(_folderLabel(uri)),
+                          trailing: const Icon(Icons.chevron_right),
+                          onTap: () => _changeFolder(ref, app),
+                        ),
                   ],
                 ),
                 Section(
@@ -355,15 +361,15 @@ Future<void> _rename(
   ref.invalidate(deviceNameProvider);
 }
 
-Future<void> _changeFolder(WidgetRef ref) async {
+Future<void> _changeFolder(WidgetRef ref, SyncApp app) async {
   final uri = await ref.read(backupFolderServiceProvider).pickBackupFolder();
   if (uri == null) return;
   final store = ref.read(secureStoreProvider);
-  await store.setBackupFolderUri(uri);
+  await store.setBackupFolderUri(uri, app: app);
   // A lost-folder problem is what choosing it again fixes; anything else
   // will simply be recorded again on the next run.
-  await store.updateSyncState((s) => s.clearProblem());
-  ref.invalidate(backupFolderUriProvider);
+  await store.updateSyncState((s) => s.clearProblem(), app: app);
+  ref.invalidate(backupFolderUriProvider(app));
 }
 
 Future<void> _signOut(BuildContext context, WidgetRef ref) async {
@@ -558,7 +564,7 @@ class _Footer extends StatelessWidget {
 }
 
 Future<void> _openDriveFolder(WidgetRef ref) async {
-  final id = await ref.read(secureStoreProvider).getDriveFolderId();
+  final id = await ref.read(secureStoreProvider).getDriveRootFolderId();
   await launchUrl(
     Uri.parse(
       id == null

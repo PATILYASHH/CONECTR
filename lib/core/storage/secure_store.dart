@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
+import '../apps/sync_app.dart';
 import '../backup/auto_sync_settings.dart';
 import '../backup/sync_rules.dart';
 import '../backup/sync_state.dart';
@@ -74,6 +75,17 @@ class SecureStore {
   static const _exoCloudKeyKey = 'exocloud_key';
   static const _driveEmailKey = 'google_drive_email';
   static const _driveFolderIdKey = 'google_drive_folder_id';
+  static const _driveRootFolderIdKey = 'google_drive_exobackups_id';
+
+  /// XPENC keeps the keys it had before other apps synced, so nothing a
+  /// phone already stored is lost; every other app gets its own.
+  static String _syncStateKeyFor(SyncApp app) =>
+      app == SyncApp.xpenc ? _syncStateKey : '${app.id}_sync_state';
+  static String _folderUriKeyFor(SyncApp app) => app == SyncApp.xpenc
+      ? _backupFolderUriKey
+      : '${app.id}_backup_folder_uri';
+  static String _driveAppFolderKeyFor(SyncApp app) =>
+      'google_drive_folder_${app.id}';
 
   /// The account's backup destination, mirrored from `account_settings` so
   /// the background job — which has no Supabase client — knows where to
@@ -101,11 +113,26 @@ class SecureStore {
   Future<void> setDriveEmail(String? email) =>
       email == null ? _delete(_driveEmailKey) : _write(_driveEmailKey, email);
 
-  /// The `XPENC Backup` folder's id, looked up again when it's gone.
+  /// The old `XPENC Backup` folder's id, from before `EXOBACKUPS`.
   Future<String?> getDriveFolderId() => _read(_driveFolderIdKey);
 
   Future<void> setDriveFolderId(String? id) =>
       id == null ? _delete(_driveFolderIdKey) : _write(_driveFolderIdKey, id);
+
+  /// The `EXOBACKUPS` folder's id, looked up again when it's gone.
+  Future<String?> getDriveRootFolderId() => _read(_driveRootFolderIdKey);
+
+  Future<void> setDriveRootFolderId(String? id) => id == null
+      ? _delete(_driveRootFolderIdKey)
+      : _write(_driveRootFolderIdKey, id);
+
+  /// [app]'s folder inside `EXOBACKUPS` (`XPENC BACKUP`, `PLANR BACKUP`).
+  Future<String?> getDriveAppFolderId(SyncApp app) =>
+      _read(_driveAppFolderKeyFor(app));
+
+  Future<void> setDriveAppFolderId(SyncApp app, String? id) => id == null
+      ? _delete(_driveAppFolderKeyFor(app))
+      : _write(_driveAppFolderKeyFor(app), id);
 
   /// Forgets how this phone reached its destination — tokens, keys, ids —
   /// and the sync state built on it. For switching destination.
@@ -116,7 +143,11 @@ class SecureStore {
       _exoCloudKeyKey,
       _driveEmailKey,
       _driveFolderIdKey,
-      _syncStateKey,
+      _driveRootFolderIdKey,
+      for (final app in SyncApp.values) ...[
+        _syncStateKeyFor(app),
+        _driveAppFolderKeyFor(app),
+      ],
     ]) {
       await _delete(key);
     }
@@ -130,10 +161,12 @@ class SecureStore {
 
   Future<String?> getGithubLogin() => _read(_githubLoginKey);
 
-  Future<void> setBackupFolderUri(String uri) =>
-      _write(_backupFolderUriKey, uri);
+  /// The folder [app] writes its own backups to, picked through SAF.
+  Future<void> setBackupFolderUri(String uri, {SyncApp app = SyncApp.xpenc}) =>
+      _write(_folderUriKeyFor(app), uri);
 
-  Future<String?> getBackupFolderUri() => _read(_backupFolderUriKey);
+  Future<String?> getBackupFolderUri({SyncApp app = SyncApp.xpenc}) =>
+      _read(_folderUriKeyFor(app));
 
   Future<AutoSyncSettings> getAutoSyncSettings() async {
     const defaults = AutoSyncSettings.defaults;
@@ -159,8 +192,8 @@ class SecureStore {
 
   Future<void> setDeviceName(String name) => _write(_deviceNameKey, name);
 
-  Future<SyncState> getSyncState() async {
-    final raw = await _read(_syncStateKey);
+  Future<SyncState> getSyncState({SyncApp app = SyncApp.xpenc}) async {
+    final raw = await _read(_syncStateKeyFor(app));
     if (raw == null) return SyncState();
     try {
       return SyncState.fromJson(jsonDecode(raw) as Map<String, dynamic>);
@@ -171,8 +204,8 @@ class SecureStore {
     }
   }
 
-  Future<void> saveSyncState(SyncState state) =>
-      _write(_syncStateKey, jsonEncode(state.toJson()));
+  Future<void> saveSyncState(SyncState state, {SyncApp app = SyncApp.xpenc}) =>
+      _write(_syncStateKeyFor(app), jsonEncode(state.toJson()));
 
   /// Every update in this isolate, in order. Shared by every [SecureStore]
   /// here, since a provider and a sync service may each hold their own.
@@ -181,11 +214,14 @@ class SecureStore {
   /// Load, change, save — the only way state should be written. Updates in
   /// one isolate run one after another, so none saves a copy loaded before
   /// another's change landed; across isolates, `SyncLock` keeps syncs apart.
-  Future<SyncState> updateSyncState(void Function(SyncState s) change) {
+  Future<SyncState> updateSyncState(
+    void Function(SyncState s) change, {
+    SyncApp app = SyncApp.xpenc,
+  }) {
     final update = _stateWrites.then((_) async {
-      final state = await getSyncState();
+      final state = await getSyncState(app: app);
       change(state);
-      await saveSyncState(state);
+      await saveSyncState(state, app: app);
       SyncStateSignal.notify();
       return state;
     });

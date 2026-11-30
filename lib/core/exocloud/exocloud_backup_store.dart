@@ -1,6 +1,7 @@
 import 'dart:math';
 import 'dart:typed_data';
 
+import '../apps/sync_app.dart';
 import '../backup/backup_destination.dart';
 import '../backup/backup_meta.dart';
 import '../backup/backup_store.dart';
@@ -17,16 +18,20 @@ class ExoCloudOfflineException implements Exception {
 }
 
 /// Backups in ExoCloud: encrypted on this phone, uploaded to the user's own
-/// folder of the `exocloud` bucket, and committed as the new latest by
-/// `exocloud_commit`, which refuses if another phone got there first.
+/// folder of the `exocloud` bucket (`<user>/<app>/…`), and committed as
+/// [app]'s new latest by `exocloud_commit_app`, which refuses if another
+/// phone got there first. Each app has its own latest and its own
+/// retention.
 class ExoCloudBackupStore implements BackupStore {
   ExoCloudBackupStore(
     this._api,
     this._store, {
+    this.app = SyncApp.xpenc,
     Future<TokenResult> Function()? token,
   }) : _token = token ?? SessionTokens.get;
 
   final ExoCloudApi _api;
+  final SyncApp app;
   final SecureStore _store;
   final Future<TokenResult> Function() _token;
 
@@ -52,7 +57,7 @@ class ExoCloudBackupStore implements BackupStore {
   @override
   Future<RemoteBackup?> latest() async {
     final session = await _session();
-    final row = await _api.row(session.token);
+    final row = await _api.row(session.token, app: app);
     return row == null ? null : _remember(row);
   }
 
@@ -78,13 +83,14 @@ class ExoCloudBackupStore implements BackupStore {
   }) async {
     final session = await _session();
     final sealed = await ExoCloudCrypto.encrypt(bytes, await _key());
-    final path = '${session.userId}/${_randomName()}.exc';
+    final path = '${session.userId}/${app.id}/${_randomName()}.exc';
     await _api.uploadObject(session.token, path, sealed);
 
     final ({ExoCloudRow backup, List<String> removed}) committed;
     try {
       committed = await _api.commit(
         session.token,
+        app: app,
         objectPath: path,
         replacingId: replacing?.versionId,
         sizeBytes: sealed.length,
@@ -125,7 +131,7 @@ class ExoCloudBackupStore implements BackupStore {
     final known = _rows[backup.versionId];
     if (known != null) return known;
     final session = await _session();
-    final row = await _api.row(session.token, id: backup.versionId);
+    final row = await _api.row(session.token, id: backup.versionId, app: app);
     if (row != null) _rows[row.id] = row;
     return row;
   }

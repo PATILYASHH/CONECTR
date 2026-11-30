@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import 'apps/sync_app.dart';
 import 'background/auto_sync.dart';
 import 'backup/auto_sync_settings.dart';
 import 'backup/backup_destination.dart';
@@ -79,9 +80,20 @@ final githubLoginProvider = FutureProvider<String?>((ref) {
   return ref.watch(authServiceProvider).getStoredGithubLogin();
 });
 
-final backupFolderUriProvider = FutureProvider<String?>((ref) {
+/// Whether [app] (by package) is on this phone.
+final appInstalledProvider = FutureProvider.family<bool, SyncApp>((ref, app) {
+  return AppLauncher.isInstalled(
+    app.packageName,
+  ).catchError((Object _) => false);
+});
+
+/// The folder [app] writes its own backups to, picked in Connector.
+final backupFolderUriProvider = FutureProvider.family<String?, SyncApp>((
+  ref,
+  app,
+) {
   ref.watch(currentUserIdProvider);
-  return ref.watch(secureStoreProvider).getBackupFolderUri();
+  return ref.watch(secureStoreProvider).getBackupFolderUri(app: app);
 });
 
 final accountSettingsRepositoryProvider = Provider<AccountSettingsRepository>(
@@ -207,17 +219,22 @@ final deviceNameProvider = FutureProvider<String>((ref) {
   return ref.watch(deviceIdentityProvider).name();
 });
 
-final backupSyncServiceProvider = Provider<BackupSyncService>((ref) {
+final backupSyncServiceProvider = Provider.family<BackupSyncService, SyncApp>((
+  ref,
+  app,
+) {
   return BackupSyncService(
     backups: backupStoreFor(
       ref.watch(backupDestinationProvider).value,
       ref.watch(secureStoreProvider),
+      app: app,
       github: ref.watch(githubApiProvider),
     ),
     folder: ref.watch(backupFolderServiceProvider),
     store: ref.watch(secureStoreProvider),
     device: ref.watch(deviceIdentityProvider),
-    inbox: FileXpencInbox(),
+    inbox: inboxFor(app),
+    app: app,
   );
 });
 
@@ -245,9 +262,11 @@ final autoSyncSettingsProvider =
 final autoSyncScheduleProvider = FutureProvider<void>((ref) async {
   final settings = await ref.watch(autoSyncSettingsProvider.future);
   final connected = await ref.watch(backupConnectedProvider.future);
-  final folder = await ref.watch(backupFolderUriProvider.future);
-  await AutoSyncScheduler.apply(
-    settings,
-    backupReady: connected && folder != null,
-  );
+  var anyFolder = false;
+  for (final app in SyncApp.values) {
+    if (await ref.watch(backupFolderUriProvider(app).future) != null) {
+      anyFolder = true;
+    }
+  }
+  await AutoSyncScheduler.apply(settings, backupReady: connected && anyFolder);
 });

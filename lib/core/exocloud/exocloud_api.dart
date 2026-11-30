@@ -3,7 +3,9 @@ import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
 
+import '../apps/sync_app.dart';
 import '../backup/backup_store.dart';
+import '../backup/sync_errors.dart';
 import '../config/app_config.dart';
 
 class ExoCloudApiException implements Exception {
@@ -60,19 +62,33 @@ class ExoCloudApi {
     'Content-Type': ?contentType,
   };
 
-  /// The newest backup, or a given one by id.
-  Future<ExoCloudRow?> row(String token, {String? id}) async {
-    final res = await _client.get(
+  /// [app]'s newest backup, or a given one by id.
+  ///
+  /// A server from before backups had an `app` (migration
+  /// `20261130000001_exobackups_apps.sql` not run yet) holds only XPENC's:
+  /// XPENC carries on as before there, any other app is told to wait.
+  Future<ExoCloudRow?> row(
+    String token, {
+    String? id,
+    SyncApp app = SyncApp.xpenc,
+  }) async {
+    Future<http.Response> get({required bool byApp}) => _client.get(
       Uri.parse('$_rest/exocloud_backups').replace(
         queryParameters: {
           'select': '*',
           'id': ?(id == null ? null : 'eq.$id'),
+          'app': ?(byApp ? 'eq.${app.id}' : null),
           'order': 'created_at.desc',
           'limit': '1',
         },
       ),
       headers: _headers(token),
     );
+    var res = await get(byApp: true);
+    if (isMissingAppColumn(res.statusCode, res.body)) {
+      if (app != SyncApp.xpenc) throw notReadyFor(app);
+      res = await get(byApp: false);
+    }
     _throwIfError(res);
     final rows = jsonDecode(res.body) as List<dynamic>;
     return rows.isEmpty
@@ -118,6 +134,7 @@ class ExoCloudApi {
   /// when it isn't. Returns the new row and the paths retention dropped.
   Future<({ExoCloudRow backup, List<String> removed})> commit(
     String token, {
+    SyncApp app = SyncApp.xpenc,
     required String objectPath,
     required String? replacingId,
     required int sizeBytes,
@@ -127,20 +144,28 @@ class ExoCloudApi {
     required String sourceFile,
     required String contentSha,
   }) async {
-    final res = await _client.post(
-      Uri.parse('$_rest/rpc/exocloud_commit'),
-      headers: _headers(token, contentType: 'application/json'),
-      body: jsonEncode({
-        'p_object_path': objectPath,
-        'p_replacing': replacingId,
-        'p_size_bytes': sizeBytes,
-        'p_device_id': deviceId,
-        'p_device_name': deviceName,
-        'p_backup_modified_at': backupModifiedAt.toUtc().toIso8601String(),
-        'p_source_file': sourceFile,
-        'p_content_sha': contentSha,
-      }),
-    );
+    final args = {
+      'p_object_path': objectPath,
+      'p_replacing': replacingId,
+      'p_size_bytes': sizeBytes,
+      'p_device_id': deviceId,
+      'p_device_name': deviceName,
+      'p_backup_modified_at': backupModifiedAt.toUtc().toIso8601String(),
+      'p_source_file': sourceFile,
+      'p_content_sha': contentSha,
+    };
+    Future<http.Response> call(String fn, Map<String, Object?> body) =>
+        _client.post(
+          Uri.parse('$_rest/rpc/$fn'),
+          headers: _headers(token, contentType: 'application/json'),
+          body: jsonEncode(body),
+        );
+    var res = await call('exocloud_commit_app', {'p_app': app.id, ...args});
+    // A server without per-app backups yet: XPENC commits the old way.
+    if (isMissingFunction(res.statusCode, res.body)) {
+      if (app != SyncApp.xpenc) throw notReadyFor(app);
+      res = await call('exocloud_commit', args);
+    }
     if (res.statusCode >= 400 && res.body.contains('exocloud_conflict')) {
       throw const BackupConflictException();
     }
@@ -151,6 +176,20 @@ class ExoCloudApi {
       removed: [for (final p in json['removed'] as List<dynamic>) p as String],
     );
   }
+
+  /// PostgREST naming a column it doesn't have (`42703`): here, `app`.
+  static bool isMissingAppColumn(int status, String body) =>
+      status == 400 && body.contains('42703') && body.contains('app');
+
+  /// PostgREST without the function (`PGRST202`), or Postgres itself
+  /// (`42883`).
+  static bool isMissingFunction(int status, String body) =>
+      status >= 400 && (body.contains('PGRST202') || body.contains('42883'));
+
+  static SyncSetupException notReadyFor(SyncApp app) => SyncSetupException(
+    "ExoCloud can't keep ${app.name} backups yet — it's being updated. "
+    'Try again later, or back up to Google Drive or GitHub.',
+  );
 
   /// Storage answers some misses with 400 and a 404 inside the body.
   static bool _isStorageNotFound(http.Response res) =>

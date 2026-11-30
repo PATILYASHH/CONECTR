@@ -1,6 +1,7 @@
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:intl/intl.dart';
 
+import '../apps/sync_app.dart';
 import '../backup/backup_meta.dart';
 import '../shared/shared_entry.dart';
 
@@ -55,18 +56,35 @@ class AppNotifications {
         ?.requestNotificationsPermission();
   }
 
-  static Future<void> newBackup(RemoteBackup remote) {
+  static Future<void> newBackup(
+    RemoteBackup remote, {
+    SyncApp app = SyncApp.xpenc,
+  }) {
+    final from = remote.deviceName ?? 'another phone';
     return _show(
-      _newBackupId,
-      'New backup from ${remote.deviceName ?? 'another phone'}',
-      'Open XPENC to take it in — it does by itself, or asks first if '
-          'this phone has changes of its own. Backups from this phone wait '
-          'until then.',
+      _newBackupId + 10 * app.index,
+      'New ${app.name} backup from $from',
+      switch (app) {
+        SyncApp.xpenc =>
+          'Open XPENC to take it in — it does by itself, or asks first if '
+              'this phone has changes of its own. Backups from this phone '
+              'wait until then.',
+        SyncApp.planr =>
+          'Open PLANR and tap "Use it here" to take it in. Backups from '
+              'this phone wait until then.',
+      },
     );
   }
 
-  static Future<void> backupPaused(String reason) {
-    return _show(_problemId, 'Backup paused', reason);
+  static Future<void> backupPaused(
+    String reason, {
+    SyncApp app = SyncApp.xpenc,
+  }) {
+    return _show(
+      _problemId + 10 * app.index,
+      '${app.name} backup paused',
+      reason,
+    );
   }
 
   /// A friend shared an entry, or changed one, and it waits for an answer.

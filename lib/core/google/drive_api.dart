@@ -71,7 +71,14 @@ class DriveApi {
     return files.files.isEmpty ? null : files.files.first.id;
   }
 
-  Future<String> createFolder(String token, String name, String tag) async {
+  /// A folder tagged `connector=[tag]`, inside [parentId] when given (My
+  /// Drive's top level otherwise).
+  Future<String> createFolder(
+    String token,
+    String name,
+    String tag, {
+    String? parentId,
+  }) async {
     final res = await _client.post(
       Uri.parse(_files).replace(queryParameters: {'fields': 'id'}),
       headers: {..._headers(token), 'Content-Type': 'application/json'},
@@ -79,6 +86,7 @@ class DriveApi {
         'name': name,
         'mimeType': folderMime,
         'appProperties': {'connector': tag},
+        'parents': ?(parentId == null ? null : [parentId]),
       }),
     );
     _throwIfError(res);

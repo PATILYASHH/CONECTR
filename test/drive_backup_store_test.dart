@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:conectr/core/apps/sync_app.dart';
 import 'package:conectr/core/backup/backup_meta.dart';
 import 'package:conectr/core/backup/backup_store.dart';
 import 'package:conectr/core/backup/git_blob_sha.dart';
@@ -43,7 +44,9 @@ void main() {
       meta('me'),
       replacing: null,
     );
-    expect(drive.folders, hasLength(1));
+    // EXOBACKUPS, and XPENC BACKUP inside it.
+    expect(drive.folders, hasLength(2));
+    expect(drive.parentOf(drive.appFolder), drive.folders.first);
 
     final latest = (await backups.latest())!;
     expect(latest.versionId, up.versionId);
@@ -64,7 +67,7 @@ void main() {
   test('a stale replace takes itself back out', () async {
     await backups.ensureReady();
     final first = await backups.upload([1], meta('me'), replacing: null);
-    drive.addBackup(drive.folders.single, meta('pixel'), [2]);
+    drive.addBackup(drive.appFolder, meta('pixel'), [2]);
 
     await expectLater(
       backups.upload([3], meta('me'), replacing: first),
@@ -78,7 +81,7 @@ void main() {
     await backups.ensureReady();
     // The other phone's file lands between our upload and our check.
     drive.afterUpload = () =>
-        drive.addBackup(drive.folders.single, meta('pixel'), [9]);
+        drive.addBackup(drive.appFolder, meta('pixel'), [9]);
     await expectLater(
       backups.upload([1], meta('me'), replacing: null),
       throwsA(isA<BackupConflictException>()),
@@ -101,17 +104,58 @@ void main() {
 
   test('a file without tags is a backup without metadata', () async {
     await backups.ensureReady();
-    drive.addBackup(drive.folders.single, null, [1]);
+    drive.addBackup(drive.appFolder, null, [1]);
     final latest = (await backups.latest())!;
     expect(latest.meta, isNull);
   });
 
   test('a trashed folder is replaced on the next upload', () async {
     await backups.ensureReady();
-    drive.trashed.add(drive.folders.single);
+    drive.trashed.add(drive.appFolder);
     await backups.ensureReady();
-    expect(drive.folders, hasLength(2));
-    expect(await store.getDriveFolderId(), drive.folders.last);
+    expect(drive.folders, hasLength(3));
+    expect(await store.getDriveAppFolderId(SyncApp.xpenc), drive.folders.last);
+  });
+
+  test("XPENC's old XPENC Backup folder is carried over once", () async {
+    final old = drive.addFolder('backupFolder');
+    drive.addBackup(old, meta('pixel'), [7], tag: 'backup');
+    final latest = (await backups.latest())!;
+    expect(latest.deviceId, 'pixel');
+    expect(await backups.contentShaOf(latest), gitBlobSha([7]));
+    expect(drive.parentOf(latest.versionId), drive.appFolder);
+    // The old file stays; asking again finds the copy, no second one.
+    expect(drive.backups, hasLength(2));
+    expect((await backups.latest())!.versionId, latest.versionId);
+    expect(drive.backups, hasLength(2));
+  });
+
+  test('each app keeps to its own folder and backups', () async {
+    final planr = DriveBackupStore(
+      drive,
+      store,
+      app: SyncApp.planr,
+      token: (email) async => 'token',
+      forgetToken: (_) async {},
+    );
+    await backups.upload([1], meta('me'), replacing: null);
+    expect(await planr.latest(), isNull);
+    final up = await planr.upload([2], meta('me'), replacing: null);
+    expect((await planr.latest())!.versionId, up.versionId);
+    expect(
+      drive.parentOf(up.versionId),
+      drive.folderTagged('exobackups-planr'),
+    );
+    // One EXOBACKUPS for both.
+    expect(
+      drive.folders.where((f) => drive.tagOf(f) == 'exobackups'),
+      hasLength(1),
+    );
+    // A PLANR backup isn't old XPENC data to carry over.
+    final old = drive.addFolder('backupFolder');
+    drive.addBackup(old, meta('x'), [3], tag: 'backup');
+    expect(await planr.latest(), isNotNull);
+    expect((await planr.latest())!.versionId, up.versionId);
   });
 
   test('without Drive access it asks to reconnect', () async {
@@ -126,6 +170,7 @@ void main() {
 
 class _FakeDrive implements DriveApi {
   final folders = <String>[];
+  final _folderTags = <String, String>{};
   final trashed = <String>{};
   final backups = <DriveFile>[];
   final _content = <String, List<int>>{};
@@ -133,6 +178,14 @@ class _FakeDrive implements DriveApi {
   var _clock = DateTime.utc(2026, 11, 27);
   var _ids = 0;
   void Function()? afterUpload;
+
+  String? parentOf(String id) => _parents[id];
+  String? tagOf(String folder) => _folderTags[folder];
+  String folderTagged(String tag) =>
+      folders.lastWhere((f) => _folderTags[f] == tag);
+
+  /// XPENC's folder inside EXOBACKUPS.
+  String get appFolder => folderTagged('exobackups-xpenc');
 
   DriveFile _file(Map<String, String>? props) {
     _clock = _clock.add(const Duration(seconds: 1));
@@ -143,16 +196,26 @@ class _FakeDrive implements DriveApi {
     });
   }
 
-  String addFolder() {
+  String addFolder([String tag = 'exobackups-xpenc', String? parent]) {
     final id = 'folder${_ids++}';
     folders.add(id);
+    _folderTags[id] = tag;
+    if (parent != null) _parents[id] = parent;
     return id;
   }
 
-  void addBackup(String folder, BackupMeta? meta, List<int> bytes) {
+  void addBackup(
+    String folder,
+    BackupMeta? meta,
+    List<int> bytes, {
+    String tag = 'exobackup-xpenc',
+  }) {
     final props = meta == null
-        ? {'connector': 'backup'}
-        : DriveBackupStore.appPropertiesOf(meta, gitBlobSha(bytes));
+        ? {'connector': tag}
+        : {
+            ...DriveBackupStore.appPropertiesOf(meta, gitBlobSha(bytes)),
+            'connector': tag,
+          };
     final file = _file(props);
     backups.add(file);
     _content[file.id] = bytes;
@@ -160,12 +223,17 @@ class _FakeDrive implements DriveApi {
   }
 
   @override
-  Future<String?> findFolder(String token, String tag) async =>
-      folders.where((f) => !trashed.contains(f)).firstOrNull;
+  Future<String?> findFolder(String token, String tag) async => folders
+      .where((f) => !trashed.contains(f) && _folderTags[f] == tag)
+      .firstOrNull;
 
   @override
-  Future<String> createFolder(String token, String name, String tag) async =>
-      addFolder();
+  Future<String> createFolder(
+    String token,
+    String name,
+    String tag, {
+    String? parentId,
+  }) async => addFolder(tag, parentId);
 
   @override
   Future<DriveFile?> getFile(String token, String id) async {
@@ -184,6 +252,7 @@ class _FakeDrive implements DriveApi {
     bool firstPageOnly = false,
   }) async {
     final newestFirst = backups.reversed
+        .where((f) => f.appProperties['connector'] == tag)
         .where(
           (f) => createdAfter == null || f.createdTime!.isAfter(createdAfter),
         )

@@ -23,11 +23,14 @@ class DashboardScreen extends ConsumerWidget {
     final muted = theme.colorScheme.onSurfaceVariant;
     final username = ref.watch(myProfileProvider).value?.username;
     final deviceName = ref.watch(deviceNameProvider).value;
-    final xpenc = ref.watch(xpencStatusProvider);
+    final apps = [
+      for (final app in AppCatalog.available)
+        (app: app, status: ref.watch(appStatusProvider(app.syncApp!))),
+    ];
     final friends = ref.watch(friendsControllerProvider).value;
     final settings =
         ref.watch(autoSyncSettingsProvider).value ?? AutoSyncSettings.defaults;
-    final connected = xpenc.connected ? 1 : 0;
+    final connected = apps.where((a) => a.status.connected).length;
     final requests = friends?.incoming.length ?? 0;
 
     void goTo(HomeTab tab) => ref.read(homeTabProvider.notifier).select(tab);
@@ -39,10 +42,13 @@ class DashboardScreen extends ConsumerWidget {
           try {
             await ref.read(friendsControllerProvider.notifier).refresh();
           } catch (_) {}
-          if (xpenc.connected && ref.exists(backupControllerProvider)) {
-            try {
-              await ref.read(backupControllerProvider.notifier).syncNow();
-            } catch (_) {}
+          for (final a in apps) {
+            final controller = backupControllerProvider(a.app.syncApp!);
+            if (a.status.connected && ref.exists(controller)) {
+              try {
+                await ref.read(controller.notifier).syncNow();
+              } catch (_) {}
+            }
           }
         },
         child: CustomScrollView(
@@ -119,7 +125,8 @@ class DashboardScreen extends ConsumerWidget {
                   Section(
                     title: 'Apps',
                     children: [
-                      _XpencStatusTile(status: xpenc),
+                      for (final a in apps)
+                        _AppStatusTile(app: a.app, status: a.status),
                       for (final app in AppCatalog.comingSoon)
                         ListTile(
                           contentPadding: const EdgeInsets.symmetric(
@@ -239,9 +246,10 @@ class _RequestsCard extends StatelessWidget {
   }
 }
 
-class _XpencStatusTile extends StatelessWidget {
-  const _XpencStatusTile({required this.status});
+class _AppStatusTile extends StatelessWidget {
+  const _AppStatusTile({required this.app, required this.status});
 
+  final LinkedApp app;
   final XpencStatus status;
 
   @override
@@ -250,10 +258,10 @@ class _XpencStatusTile extends StatelessWidget {
     final isProblem = status.tone == StatusTone.problem;
     return ListTile(
       contentPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
-      leading: const AppBadge(app: AppCatalog.xpenc),
+      leading: AppBadge(app: app),
       title: Row(
         children: [
-          Text(AppCatalog.xpenc.name),
+          Text(app.name),
           const SizedBox(width: 10),
           StatusDot(tone: status.tone),
           const SizedBox(width: 6),
@@ -274,7 +282,7 @@ class _XpencStatusTile extends StatelessWidget {
           ? null
           : Text(status.detail, maxLines: 2, overflow: TextOverflow.ellipsis),
       trailing: const Icon(Icons.chevron_right),
-      onTap: () => openXpencConnection(Navigator.of(context)),
+      onTap: () => openAppConnection(Navigator.of(context), app.syncApp!),
     );
   }
 }

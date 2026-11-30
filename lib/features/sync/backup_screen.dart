@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/apps/sync_app.dart';
 import '../../core/backup/auto_sync_settings.dart';
 import '../../core/backup/backup_destination.dart';
 import '../../core/backup/backup_meta.dart';
@@ -19,14 +20,17 @@ import '../home/home_tab.dart';
 import '../settings/auto_sync_labels.dart';
 import 'backup_controller.dart';
 
-/// XPENC's connection page once GitHub and the folder are set up (see
-/// `BackupGate`), opened from the Connections and Dashboard tabs.
+/// An app's connection page once the destination and its folder are set up
+/// (see `BackupGate`), opened from the Connections and Dashboard tabs.
 class BackupScreen extends ConsumerWidget {
-  const BackupScreen({super.key});
+  const BackupScreen({super.key, this.app = SyncApp.xpenc});
+
+  final SyncApp app;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final view = ref.watch(backupControllerProvider);
+    final view = ref.watch(backupControllerProvider(app));
+    final controller = ref.read(backupControllerProvider(app).notifier);
     final settings =
         ref.watch(autoSyncSettingsProvider).value ?? AutoSyncSettings.defaults;
     final busy = view.busy != null;
@@ -34,41 +38,39 @@ class BackupScreen extends ConsumerWidget {
 
     return Scaffold(
       body: RefreshIndicator(
-        onRefresh: () => _syncNow(context, ref),
+        onRefresh: () => _syncNow(context, ref, app),
         child: CustomScrollView(
           physics: const AlwaysScrollableScrollPhysics(),
           slivers: [
             SliverAppBar.large(
-              title: const Text('XPENC'),
+              title: Text(app.name),
               actions: [
                 SyncIconButton(
                   spinning: busy,
-                  onPressed: () => _syncNow(context, ref),
+                  onPressed: () => _syncNow(context, ref, app),
                 ),
-                const OpenXpencButton(),
+                OpenAppButton(app: app),
               ],
             ),
             SliverPadding(
               padding: const EdgeInsets.fromLTRB(16, 0, 16, 32),
               sliver: SliverList.list(
                 children: [
-                  _StatusCard(view: view),
+                  _StatusCard(view: view, app: app),
                   if (pending != null) ...[
                     const SizedBox(height: 12),
                     _ImportCard(
+                      app: app,
                       backup: pending,
                       fromElsewhere: view.thisDeviceId != pending.deviceId,
-                      canOpenXpenc:
-                          ref.watch(xpencInstalledProvider).value ?? false,
+                      canOpenApp:
+                          ref.watch(appInstalledProvider(app)).value ?? false,
                       busy: busy,
-                      onOpen: () => ref
-                          .read(backupControllerProvider.notifier)
-                          .openXpenc(),
-                      onImported: () => _confirmImported(context, ref, pending),
-                      onKeepThisPhones: () => _upload(context, ref),
-                      onDismiss: () => ref
-                          .read(backupControllerProvider.notifier)
-                          .dismissImport(),
+                      onOpen: controller.openApp,
+                      onImported: () =>
+                          _confirmImported(context, ref, app, pending),
+                      onKeepThisPhones: () => _upload(context, ref, app),
+                      onDismiss: controller.dismissImport,
                     ),
                   ],
                   const SizedBox(height: 12),
@@ -82,11 +84,13 @@ class BackupScreen extends ConsumerWidget {
                             value: view.localModified == null
                                 ? 'No backup yet'
                                 : formatWhen(view.localModified!),
-                            detail: view.localName ?? 'Make one in XPENC',
+                            detail: view.localName ?? 'Make one in ${app.name}',
                           ),
                         ),
                         const SizedBox(width: 12),
-                        Expanded(child: _RemoteTile(view: view)),
+                        Expanded(
+                          child: _RemoteTile(view: view, app: app),
+                        ),
                       ],
                     ),
                   ),
@@ -105,7 +109,9 @@ class BackupScreen extends ConsumerWidget {
                     children: [
                       Expanded(
                         child: FilledButton.icon(
-                          onPressed: busy ? null : () => _upload(context, ref),
+                          onPressed: busy
+                              ? null
+                              : () => _upload(context, ref, app),
                           icon: const Icon(Icons.cloud_upload_outlined),
                           label: const Text('Upload now'),
                         ),
@@ -113,7 +119,9 @@ class BackupScreen extends ConsumerWidget {
                       const SizedBox(width: 12),
                       Expanded(
                         child: OutlinedButton.icon(
-                          onPressed: busy ? null : () => _pull(context, ref),
+                          onPressed: busy
+                              ? null
+                              : () => _pull(context, ref, app),
                           icon: const Icon(Icons.cloud_download_outlined),
                           label: const Text('Pull latest'),
                         ),
@@ -140,15 +148,15 @@ String _fromWhom(RemoteBackup remote, String? thisDeviceId) {
   return 'from ${remote.deviceName ?? 'another phone'}';
 }
 
-Future<void> _syncNow(BuildContext context, WidgetRef ref) {
+Future<void> _syncNow(BuildContext context, WidgetRef ref, SyncApp app) {
   return _report(
     context,
-    () => ref.read(backupControllerProvider.notifier).syncNow(),
+    () => ref.read(backupControllerProvider(app).notifier).syncNow(),
   );
 }
 
-Future<void> _upload(BuildContext context, WidgetRef ref) {
-  final controller = ref.read(backupControllerProvider.notifier);
+Future<void> _upload(BuildContext context, WidgetRef ref, SyncApp app) {
+  final controller = ref.read(backupControllerProvider(app).notifier);
   return _report(context, () async {
     var result = await controller.upload();
     if (result is RemoteNotImported) {
@@ -165,8 +173,7 @@ Future<void> _upload(BuildContext context, WidgetRef ref) {
       Uploaded() => 'Backed up to ${_dest(ref).label}.',
       UploadNotNeeded() => 'Already up to date.',
       NoLocalBackup() =>
-        'No XPENC backup in the folder yet. In XPENC: '
-            'Settings → Backup & Restore → Backup now.',
+        'No ${app.name} backup in the folder yet. ${app.makeBackupHint}',
       RemoteNotImported() => '',
     };
   });
@@ -175,21 +182,24 @@ Future<void> _upload(BuildContext context, WidgetRef ref) {
 Future<void> _confirmImported(
   BuildContext context,
   WidgetRef ref,
+  SyncApp app,
   RemoteBackup backup,
 ) {
   return _report(context, () async {
-    await ref.read(backupControllerProvider.notifier).confirmImported(backup);
+    await ref
+        .read(backupControllerProvider(app).notifier)
+        .confirmImported(backup);
     return 'Backups from this phone will carry on from it.';
   });
 }
 
-Future<void> _pull(BuildContext context, WidgetRef ref) {
+Future<void> _pull(BuildContext context, WidgetRef ref, SyncApp app) {
   return _report(context, () async {
     final result = await ref
-        .read(backupControllerProvider.notifier)
+        .read(backupControllerProvider(app).notifier)
         .pullLatest();
     return switch (result) {
-      Pulled() => 'Saved to the folder as ${AppConfig.backupFileName}.',
+      Pulled() => 'Saved to the folder as ${app.pulledFile}.',
       NothingRemote() => 'Nothing in ${_dest(ref).label} yet.',
       PullNotNeeded() => 'Already up to date.',
     };
@@ -219,7 +229,11 @@ Future<void> _report(
 /// `AuthService.listenAndPersistGithubToken`, which clears the problem.
 /// Drive: a new consent, then the problem is cleared here. Either way the
 /// dashboard hears of it by itself.
-Future<void> _reconnect(BuildContext context, WidgetRef ref) async {
+Future<void> _reconnect(
+  BuildContext context,
+  WidgetRef ref,
+  SyncApp app,
+) async {
   final messenger = ScaffoldMessenger.of(context);
   try {
     switch (_dest(ref)) {
@@ -229,9 +243,11 @@ Future<void> _reconnect(BuildContext context, WidgetRef ref) async {
         final email = await GoogleAuth.connectDrive();
         final store = ref.read(secureStoreProvider);
         await store.setDriveEmail(email);
-        await store.updateSyncState((s) => s.clearProblem());
+        for (final a in SyncApp.values) {
+          await store.updateSyncState((s) => s.clearProblem(), app: a);
+        }
         ref.invalidate(driveEmailProvider);
-        await ref.read(backupControllerProvider.notifier).refresh();
+        await ref.read(backupControllerProvider(app).notifier).refresh();
       case BackupDestination.exoCloud:
         // Nothing to reconnect; ExoCloud problems say what to do.
         break;
@@ -261,7 +277,7 @@ Future<bool?> _confirmOverwrite(
   final other = remote.deviceName ?? 'another phone';
   final kept = switch (destination) {
     BackupDestination.github => "stays in the repo's history",
-    BackupDestination.googleDrive => 'stays in your XPENC Backup folder',
+    BackupDestination.googleDrive => 'stays in your EXOBACKUPS folder',
     BackupDestination.exoCloud => 'stays among your recent ExoCloud backups',
   };
   return showDialog<bool>(
@@ -290,9 +306,10 @@ Future<bool?> _confirmOverwrite(
 }
 
 class _StatusCard extends ConsumerWidget {
-  const _StatusCard({required this.view});
+  const _StatusCard({required this.view, required this.app});
 
   final BackupView view;
+  final SyncApp app;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -308,7 +325,7 @@ class _StatusCard extends ConsumerWidget {
       BackupView(busy: BackupBusy.upload) => (
         Icons.cloud_upload_outlined,
         'Uploading…',
-        'Sending the newest XPENC backup to $where.',
+        'Sending the newest ${app.name} backup to $where.',
       ),
       BackupView(busy: BackupBusy.pull) => (
         Icons.cloud_download_outlined,
@@ -329,17 +346,17 @@ class _StatusCard extends ConsumerWidget {
       _ when view.waitingForImport => (
         Icons.pause_circle_outline,
         'Waiting for import',
-        _waitingBody(sync, where),
+        _waitingBody(sync, where, app),
       ),
       _ when view.uploadPending => (
         Icons.cloud_upload_outlined,
         'New backup to upload',
-        'XPENC made a backup $where doesn\'t have yet.',
+        '${app.name} made a backup $where doesn\'t have yet.',
       ),
       _ when sync.remote == null => (
         Icons.cloud_off_outlined,
         'Not backed up yet',
-        'Make a backup in XPENC, then tap Upload now.',
+        'Make a backup in ${app.name}, then tap Upload now.',
       ),
       _ => (Icons.check_circle_outline, 'Up to date', _lastActivity(view)),
     };
@@ -372,7 +389,7 @@ class _StatusCard extends ConsumerWidget {
             if (isProblem && sync.problemNeedsReconnect) ...[
               const SizedBox(height: 16),
               FilledButton(
-                onPressed: () => _reconnect(context, ref),
+                onPressed: () => _reconnect(context, ref, app),
                 child: Text('Reconnect $where'),
               ),
             ],
@@ -382,11 +399,11 @@ class _StatusCard extends ConsumerWidget {
     );
   }
 
-  static String _waitingBody(SyncState sync, String where) {
+  static String _waitingBody(SyncState sync, String where, SyncApp app) {
     final other = sync.remote?.deviceName ?? 'another phone';
     final step = sync.pendingImport == null
-        ? 'Pull it and import it in XPENC'
-        : 'Import it in XPENC (below)';
+        ? 'Pull it and import it in ${app.name}'
+        : 'Import it in ${app.name} (below)';
     return '$where has a backup from $other that this phone hasn\'t '
         'imported, so uploads from here wait. $step — or Upload now to '
         'replace it with this phone\'s.';
@@ -404,9 +421,10 @@ class _StatusCard extends ConsumerWidget {
 
 class _ImportCard extends StatelessWidget {
   const _ImportCard({
+    required this.app,
     required this.backup,
     required this.fromElsewhere,
-    required this.canOpenXpenc,
+    required this.canOpenApp,
     required this.busy,
     required this.onOpen,
     required this.onImported,
@@ -414,11 +432,12 @@ class _ImportCard extends StatelessWidget {
     required this.onDismiss,
   });
 
+  final SyncApp app;
   final RemoteBackup backup;
 
   /// Another phone's — not this phone's own, pulled back by hand.
   final bool fromElsewhere;
-  final bool canOpenXpenc;
+  final bool canOpenApp;
   final bool busy;
   final VoidCallback onOpen;
   final VoidCallback onImported;
@@ -456,11 +475,7 @@ class _ImportCard extends StatelessWidget {
             const SizedBox(height: 8),
             Text(
               'Backup from ${backup.deviceName ?? 'another phone'} '
-              '(${formatWhen(backup.backupModifiedAt)}). Open XPENC and it '
-              'takes it in by itself — or asks first, if this phone has '
-              'changes of its own. With an older XPENC: Settings → Backup & '
-              'Restore → Import from file (${AppConfig.backupFileName}), '
-              'then tap "I\'ve imported it".',
+              '(${formatWhen(backup.backupModifiedAt)}). ${_howToImport(app)}',
               style: theme.textTheme.bodyMedium?.copyWith(
                 color: scheme.onPrimary.withValues(alpha: 0.8),
               ),
@@ -468,7 +483,7 @@ class _ImportCard extends StatelessWidget {
             const SizedBox(height: 16),
             Row(
               children: [
-                if (canOpenXpenc) ...[
+                if (canOpenApp) ...[
                   Expanded(
                     child: FilledButton(
                       style: FilledButton.styleFrom(
@@ -476,7 +491,7 @@ class _ImportCard extends StatelessWidget {
                         foregroundColor: scheme.primary,
                       ),
                       onPressed: onOpen,
-                      child: const Text('Open XPENC'),
+                      child: Text('Open ${app.name}'),
                     ),
                   ),
                   const SizedBox(width: 8),
@@ -513,6 +528,18 @@ class _ImportCard extends StatelessWidget {
     );
   }
 }
+
+String _howToImport(SyncApp app) => switch (app) {
+  SyncApp.xpenc =>
+    'Open XPENC and it takes it in by itself — or asks first, if this '
+        'phone has changes of its own. With an older XPENC: Settings → '
+        'Backup & Restore → Import from file (${app.pulledFile}), then tap '
+        '"I\'ve imported it".',
+  SyncApp.planr =>
+    'Open PLANR: it offers the newer data — tap "Use it here" and PLANR '
+        'tells Connector by itself. (Saved in its folder as '
+        '${app.pulledFile}.)',
+};
 
 class _FactTile extends StatelessWidget {
   const _FactTile({
@@ -562,9 +589,10 @@ class _FactTile extends StatelessWidget {
 }
 
 class _RemoteTile extends ConsumerWidget {
-  const _RemoteTile({required this.view});
+  const _RemoteTile({required this.view, required this.app});
 
   final BackupView view;
+  final SyncApp app;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -578,8 +606,10 @@ class _RemoteTile extends ConsumerWidget {
           : formatWhen(remote.backupModifiedAt),
       detail: remote == null
           ? switch (destination) {
-              BackupDestination.github => AppConfig.backupRepoName,
-              BackupDestination.googleDrive => 'XPENC Backup folder',
+              BackupDestination.github =>
+                '${AppConfig.backupRepoName}/${app.cloudFolder}',
+              BackupDestination.googleDrive =>
+                '${AppConfig.backupRepoName}/${app.cloudFolder} folder',
               BackupDestination.exoCloud => 'End-to-end encrypted',
             }
           : _fromWhom(remote, view.thisDeviceId),

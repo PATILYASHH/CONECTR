@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/apps/sync_app.dart';
 import '../../core/backup/backup_destination.dart';
 import '../../core/providers.dart';
 import '../../core/widgets/status_screens.dart';
@@ -12,10 +13,13 @@ import 'backup_screen.dart';
 import 'connect_github_screen.dart';
 
 /// Backup needs three things the rest of Connector doesn't: where backups
-/// go, a connection to it on this phone, and XPENC's folder. Asked for
-/// here, in that order, only on the way into backup.
+/// go, a connection to it on this phone, and [app]'s folder. Asked for
+/// here, in that order, only on the way into backup. Where and how are the
+/// account's, shared by every app; the folder is each app's own.
 class BackupGate extends ConsumerWidget {
-  const BackupGate({super.key});
+  const BackupGate({super.key, this.app = SyncApp.xpenc});
+
+  final SyncApp app;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -33,7 +37,7 @@ class BackupGate extends ConsumerWidget {
         return connected.when(
           loading: () => const LoadingScreen(),
           error: (e, _) => ErrorScreen(message: '$e'),
-          data: (ok) => ok ? const _FolderGate() : _connect(d),
+          data: (ok) => ok ? _FolderGate(app: app) : _connect(d),
         );
       },
     );
@@ -47,16 +51,18 @@ class BackupGate extends ConsumerWidget {
 }
 
 class _FolderGate extends ConsumerWidget {
-  const _FolderGate();
+  const _FolderGate({required this.app});
+
+  final SyncApp app;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final folderUri = ref.watch(backupFolderUriProvider);
+    final folderUri = ref.watch(backupFolderUriProvider(app));
     return folderUri.when(
       loading: () => const LoadingScreen(),
       error: (e, _) => ErrorScreen(message: '$e'),
       data: (uri) =>
-          uri == null ? const FolderSetupScreen() : const BackupScreen(),
+          uri == null ? FolderSetupScreen(app: app) : BackupScreen(app: app),
     );
   }
 }
