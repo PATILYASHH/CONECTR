@@ -39,7 +39,7 @@ class AppCatalog {
   static const planr = LinkedApp(
     id: 'planr',
     name: 'PLANR',
-    tagline: 'Planner app',
+    tagline: 'Planner · gets XPENC dues as reminders',
     icon: Icons.event_note_outlined,
     available: false,
   );
