@@ -38,6 +38,31 @@ Older XPENC versions use the manual route instead: **Import from file** in
 XPENC, then **I've imported it** in Connector (or XPENC's "Tell Connector"
 link, `lib/core/backup/import_links.dart`).
 
+## XPENC dues for PLANR
+
+PLANR (the planner) is offline like XPENC. Connector passes XPENC's upcoming
+dues across to it, on the phone, so PLANR can keep one reminder per due.
+
+```
+XPENC                         Connector                       PLANR
+─────                         ─────────                       ─────
+"Send dues to PLANR"  ──▶  XpencProvider.call("dues")  ──▶  PlanrProvider.call("dues")
+builds the feed            keeps xpenc/dues.json,           one reminder per due,
+(dues_feed.dart)           notifies content://…planr        updated / removed on sync
+```
+
+- The feed (`format: "xpenc-dues"`, `version: 1`) holds only a stable key,
+  kind, name, amount text, pay/receive and a date — no balances or accounts.
+- `call("dues", null)` from XPENC (switch turned off) deletes the file;
+  PLANR then removes its open XPENC reminders.
+- `PlanrProvider` answers `com.exosynk.planr` alone: a certificate in
+  `PLANR_CERTS`, or else the one the first PLANR install to ask was signed
+  with (pinned with its install time; a reinstall re-pins). Debuggable
+  Connector builds skip the check.
+- If XPENC is uninstalled, the stored dues are dropped on PLANR's next read,
+  so PLANR clears its open XPENC reminders.
+- Nothing here touches the network.
+
 ## Auth
 
 - Sign-in is "Sign in with GitHub", handled entirely by **Supabase Auth**.

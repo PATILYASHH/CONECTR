@@ -63,6 +63,12 @@
             android:name=".XpencProvider"
             android:authorities="com.yash.xpenc.conectr.friends"
             android:exported="true"/>
+        <!-- PLANR's way in: XPENC's dues, for PLANR's reminders. Answers
+             PLANR alone, checked by package name and signing certificate. -->
+        <provider
+            android:name=".PlanrProvider"
+            android:authorities="com.yash.xpenc.conectr.planr"
+            android:exported="true"/>
         <!-- Don't delete the meta-data below.
              This is used by the Flutter tool to generate GeneratedPluginRegistrant.java -->
         <meta-data
@@ -81,5 +87,7 @@
         </intent>
         <!-- XPENC, for the "Open XPENC" button after a pull. -->
         <package android:name="com.yash.xpenc"/>
+        <!-- PLANR: checking who asks PlanrProvider for XPENC's dues. -->
+        <package android:name="com.exosynk.planr"/>
     </queries>
 </manifest>

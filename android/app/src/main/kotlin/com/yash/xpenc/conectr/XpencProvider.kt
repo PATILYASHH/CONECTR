@@ -48,6 +48,9 @@ import org.json.JSONObject
  * - `call("sharedSync")`: start that sync — XPENC opening, say.
  * - Changes to any of it: `notifyChange(content://…/shared)`, watched by
  *   XPENC while it's open.
+ * - `call("dues", json)`: XPENC's upcoming dues, kept in `xpenc/dues.json`
+ *   for PLANR ([PlanrProvider]). A null [arg] means XPENC stopped sharing
+ *   them, and the file goes.
  *
  * Answers only XPENC: the caller must be `com.yash.xpenc`, signed by one of
  * [XPENC_CERTS]. A debuggable Connector build skips the certificate check,
@@ -78,6 +81,7 @@ class XpencProvider : ContentProvider() {
             "pendingBackup" -> Bundle().apply {
                 putString("json", inboxFile(context, INBOX).takeIf { it.exists() }?.readText())
             }
+            "dues" -> Bundle().apply { putBoolean("ok", storeDues(context, arg)) }
             "confirmImport" -> Bundle().apply {
                 putBoolean("ok", confirmImport(context, arg, extras?.getLong("at") ?: 0L))
             }
@@ -93,6 +97,34 @@ class XpencProvider : ContentProvider() {
         val file = inboxFile(context, PENDING)
         if (!file.exists()) throw FileNotFoundException("No backup waiting.")
         return ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
+    }
+
+    /**
+     * Keeps XPENC's dues for PLANR, or drops them when [json] is null. Only a
+     * plausible feed is kept; PLANR checks every field again.
+     */
+    private fun storeDues(context: Context, json: String?): Boolean {
+        val file = File(File(context.filesDir, "xpenc"), DUES)
+        if (json == null) {
+            file.delete()
+        } else {
+            if (json.length > MAX_DUES_BYTES) return false
+            val ok = try {
+                JSONObject(json).optString("format") == "xpenc-dues"
+            } catch (e: JSONException) {
+                false
+            }
+            if (!ok) return false
+            file.parentFile?.mkdirs()
+            val temp = File(file.path + ".tmp")
+            temp.writeText(json)
+            if (!temp.renameTo(file)) {
+                file.delete()
+                if (!temp.renameTo(file)) return false
+            }
+        }
+        PlanrProvider.notifyChanged(context)
+        return true
     }
 
     /** Only for the backup actually waiting; the next sync applies it. */
@@ -193,8 +225,12 @@ class XpencProvider : ContentProvider() {
     companion object {
         private const val XPENC_PACKAGE = "com.yash.xpenc"
         private val METHODS = setOf(
-            "friends", "pendingBackup", "confirmImport", "shared", "sharedOp", "sharedSync",
+            "friends", "pendingBackup", "confirmImport", "shared", "sharedOp", "sharedSync", "dues",
         )
+
+        /** XPENC's dues for PLANR — see [PlanrProvider]. */
+        internal const val DUES = "dues.json"
+        private const val MAX_DUES_BYTES = 256 * 1024
 
         // Shared entries — written by shared_files.dart.
         private const val SHARED = "shared.json"
@@ -299,7 +335,8 @@ class XpencProvider : ContentProvider() {
             context.contentResolver.notifyChange(Uri.parse("content://$AUTHORITY"), null)
         }
 
-        private fun certDigests(pm: PackageManager, pkg: String): List<String> {
+        /** SHA-256 of each certificate [pkg] is signed with, lowercase hex. */
+        internal fun certDigests(pm: PackageManager, pkg: String): List<String> {
             val signatures: Array<Signature>? = try {
                 signaturesOf(pm, pkg)
             } catch (e: PackageManager.NameNotFoundException) {

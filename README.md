@@ -31,7 +31,7 @@ Backup, sync across phones, and friends, so your apps never need the internet th
 |---|---|---|
 | [XPENC](https://github.com/PATILYASHH/XPENC) | Offline money manager | ✅ Supported |
 | [FITNS](https://github.com/Parthmagdum/FITNS) | Fitness app | 🛠️ Planned |
-| [PLANR](https://github.com/PATILYASHH/PLANR) | Planner app | 🛠️ Planned |
+| [PLANR](https://github.com/PATILYASHH/PLANR) | Planner app | ✅ XPENC dues as reminders · backup planned |
 
 ## Highlights
 
