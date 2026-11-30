@@ -112,17 +112,15 @@ class PlanrProvider : ContentProvider() {
 
         /**
          * SHA-256 of each certificate PLANR is signed with — read off each
-         * published APK with `apksigner verify --print-certs`.
-         *
-         * TODO before PLANR's official release (5 Dec 2026): add the
-         * permanent ExoSynk Labs key's digest, plus the Play build's (Play
-         * Console → App integrity → App signing key certificate). PLANR up to
-         * 0.5.2 was signed with a throwaway CI debug key, so there's nothing
-         * to list from it. Listed keys are always trusted; any other
-         * signature falls back to the first-use pin ([matchesPin]), so the
-         * sync works before this list is filled in.
+         * published APK with `apksigner verify --print-certs`:
+         * the ExoSynk Labs release key, from PLANR 0.7.0 (GitHub Releases).
+         * TODO: add the Play build's (Play Console → App integrity → App
+         * signing key certificate) and F-Droid's once PLANR is there. Any
+         * other signature falls back to the first-use pin ([matchesPin]).
          */
-        private val PLANR_CERTS = emptySet<String>()
+        private val PLANR_CERTS = setOf(
+            "f88cab92b854477a74f0f91a78a4f5ff325d7ffbd21ead5e6d511ee8dbb566f2",
+        )
 
         /** Tells PLANR, if it's watching, that XPENC's dues changed. */
         fun notifyChanged(context: Context) {
