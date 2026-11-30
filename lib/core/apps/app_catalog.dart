@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import 'sync_app.dart';
+
 /// An offline-first app Connector can be the online half of.
 class LinkedApp {
   const LinkedApp({
@@ -8,7 +10,11 @@ class LinkedApp {
     required this.tagline,
     required this.icon,
     required this.available,
+    this.syncApp,
   });
+
+  /// What Connector backs up for it; null while it's on the way.
+  final SyncApp? syncApp;
 
   final String id;
   final String name;
@@ -26,6 +32,7 @@ class AppCatalog {
     tagline: 'Offline money manager',
     icon: Icons.account_balance_wallet_outlined,
     available: true,
+    syncApp: SyncApp.xpenc,
   );
 
   static const fitns = LinkedApp(
@@ -41,10 +48,11 @@ class AppCatalog {
     name: 'PLANR',
     tagline: 'Planner · gets XPENC dues as reminders',
     icon: Icons.event_note_outlined,
-    available: false,
+    available: true,
+    syncApp: SyncApp.planr,
   );
 
-  static const all = [xpenc, fitns, planr];
+  static const all = [xpenc, planr, fitns];
   static final available = [
     for (final a in all)
       if (a.available) a,

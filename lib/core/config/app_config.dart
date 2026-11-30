@@ -28,7 +28,15 @@ class AppConfig {
   /// allow-listed in the Supabase project's Auth > URL Configuration.
   static const githubOAuthRedirect = 'conectr://login-callback';
 
-  static const backupRepoName = 'XPENC-BACKUP';
+  /// One private repo for every app's backups, a folder per app inside
+  /// (see `SyncApp`).
+  static const backupRepoName = 'EXOBACKUPS';
+
+  /// Where XPENC's backups went before `EXOBACKUPS`. Read once, to carry
+  /// the latest backup across; never written again.
+  static const legacyBackupRepoName = 'XPENC-BACKUP';
+
+  /// The pulled backup Connector saves into XPENC's folder.
   static const backupFileName = 'xpenc_backup.json';
 
   static bool get isConfigured =>

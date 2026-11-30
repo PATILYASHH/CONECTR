@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:path_provider/path_provider.dart';
 
+import '../apps/sync_app.dart';
 import '../backup/sync_state.dart';
 
 /// XPENC's import, as it reports it: which pulled file, and when.
@@ -40,23 +41,34 @@ abstract interface class XpencInbox {
 /// `filesDir` on Android) — readable from the app, the background job and
 /// `XpencProvider` alike. The provider reads exactly these names.
 class FileXpencInbox implements XpencInbox {
-  FileXpencInbox([Future<Directory> Function()? root])
-    : _root = root ?? getApplicationSupportDirectory;
+  FileXpencInbox([
+    Future<Directory> Function()? root,
+    this.dirName = 'xpenc',
+    this.publishes = true,
+  ]) : _root = root ?? getApplicationSupportDirectory;
 
   final Future<Directory> Function() _root;
+
+  /// The folder under the app's storage: `xpenc`, `planr`.
+  final String dirName;
+
+  /// False for an app that finds a pulled backup in its own folder by
+  /// itself (PLANR): nothing to leave for it, only its report to take.
+  final bool publishes;
 
   static const inboxFile = 'inbox.json';
   static const pendingFile = 'pending_backup.json';
   static const importFile = 'imported.json';
 
   Future<Directory> _dir() async {
-    final dir = Directory('${(await _root()).path}/xpenc');
+    final dir = Directory('${(await _root()).path}/$dirName');
     await dir.create(recursive: true);
     return dir;
   }
 
   @override
   Future<void> publish(SyncState state, {List<int>? pendingBytes}) async {
+    if (!publishes) return;
     final dir = await _dir();
     final pending = state.pendingImport;
     final pendingPath = File('${dir.path}/$pendingFile');
@@ -121,3 +133,14 @@ class FileXpencInbox implements XpencInbox {
     );
   }
 }
+
+/// Where [app] leaves its import report, and (XPENC) finds what's waiting.
+///
+/// PLANR finds a pulled backup in its own folder (`planr_backup.json`),
+/// offers it, and once taken in reports it through `PlanrProvider`
+/// (`call("confirmImport", sha, {at})`), which writes `planr/imported.json`.
+XpencInbox inboxFor(SyncApp app, {Future<Directory> Function()? root}) =>
+    switch (app) {
+      SyncApp.xpenc => FileXpencInbox(root),
+      SyncApp.planr => FileXpencInbox(root, 'planr', false),
+    };

@@ -9,6 +9,7 @@ import android.database.Cursor
 import android.net.Uri
 import android.os.Bundle
 import java.io.File
+import org.json.JSONObject
 
 /**
  * What Connector shares with PLANR, on the phone. PLANR is offline like XPENC;
@@ -18,6 +19,11 @@ import java.io.File
  *   money lent or borrowed — as XPENC last handed them over
  *   (`XpencProvider.call("dues")`, kept in `xpenc/dues.json`). `json` is null
  *   while XPENC isn't sharing them. PLANR turns each into a reminder.
+ * - `call("confirmImport", sha, {at})`: PLANR took in the backup Connector
+ *   pulled into its folder (`planr_backup.json`) — [sha] its git blob sha,
+ *   `at` when. Kept in `planr/imported.json` for the next sync to apply,
+ *   which counts it only if it's the very file pulled
+ *   (`BackupSyncService.applyXpencImport`).
  * - Changes: `notifyChange(content://com.yash.xpenc.conectr.planr)`, watched
  *   by PLANR while it runs.
  *
@@ -32,12 +38,29 @@ class PlanrProvider : ContentProvider() {
 
     override fun call(method: String, arg: String?, extras: Bundle?): Bundle? {
         val context = context ?: return null
-        if (method != "dues") return null
+        if (method !in METHODS) return null
         if (!callerIsPlanr(context)) throw SecurityException("Only PLANR may read this.")
+        if (method == "confirmImport") {
+            return Bundle().apply { putBoolean("ok", recordImport(context, arg, extras?.getLong("at") ?: 0L)) }
+        }
         val file = File(File(context.filesDir, "xpenc"), XpencProvider.DUES)
         // XPENC gone: its last list would go stale in PLANR forever.
         if (!installed(context, XPENC_PACKAGE)) file.delete()
         return Bundle().apply { putString("json", file.takeIf { it.exists() }?.readText()) }
+    }
+
+    /** Written like `XpencProvider.confirmImport`: `{"sha": …, "at": ms}`. */
+    private fun recordImport(context: Context, sha: String?, at: Long): Boolean {
+        if (sha == null || !SHA.matches(sha) || at <= 0L) return false
+        val dir = File(context.filesDir, "planr").apply { mkdirs() }
+        val record = File(dir, "imported.json")
+        val temp = File(record.path + ".tmp")
+        temp.writeText(JSONObject().put("sha", sha).put("at", at).toString())
+        if (!temp.renameTo(record)) {
+            record.delete()
+            if (!temp.renameTo(record)) return false
+        }
+        return true
     }
 
     private fun callerIsPlanr(context: Context): Boolean {
@@ -105,6 +128,8 @@ class PlanrProvider : ContentProvider() {
         /** Keep in step with `Conectr.AUTHORITY` in PLANR. */
         private const val AUTHORITY = "com.yash.xpenc.conectr.planr"
         private const val PLANR_PACKAGE = "com.exosynk.planr"
+        private val METHODS = setOf("dues", "confirmImport")
+        private val SHA = Regex("^[0-9a-f]{40}$")
         private const val XPENC_PACKAGE = "com.yash.xpenc"
         private const val PIN_PREFS = "planr_pin"
         private const val KEY_CERTS = "certs"

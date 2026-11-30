@@ -1,11 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/apps/sync_app.dart';
 import '../../core/providers.dart';
 import '../../core/widgets/open_xpenc_button.dart';
 
 class FolderSetupScreen extends ConsumerStatefulWidget {
-  const FolderSetupScreen({super.key});
+  const FolderSetupScreen({super.key, this.app = SyncApp.xpenc});
+
+  final SyncApp app;
 
   @override
   ConsumerState<FolderSetupScreen> createState() => _FolderSetupScreenState();
@@ -24,9 +27,10 @@ class _FolderSetupScreenState extends ConsumerState<FolderSetupScreen> {
       final folder = ref.read(backupFolderServiceProvider);
       final uri = await folder.pickBackupFolder();
       if (uri == null) return; // user cancelled
-      await ref.read(secureStoreProvider).setBackupFolderUri(uri);
-      // ignore: unused_result
-      ref.invalidate(backupFolderUriProvider);
+      await ref
+          .read(secureStoreProvider)
+          .setBackupFolderUri(uri, app: widget.app);
+      ref.invalidate(backupFolderUriProvider(widget.app));
     } catch (e) {
       setState(() => _error = '$e');
     } finally {
@@ -38,9 +42,9 @@ class _FolderSetupScreenState extends ConsumerState<FolderSetupScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Connect to XPENC'),
-        // The folder only exists after a first backup in XPENC.
-        actions: const [OpenXpencButton()],
+        title: Text('Connect to ${widget.app.name}'),
+        // The folder only exists after a first backup in the app.
+        actions: [OpenAppButton(app: widget.app)],
       ),
       body: Padding(
         padding: const EdgeInsets.all(24),
@@ -56,14 +60,7 @@ class _FolderSetupScreenState extends ConsumerState<FolderSetupScreen> {
               textAlign: TextAlign.center,
             ),
             const SizedBox(height: 8),
-            const Text(
-              'In XPENC, open Settings → Backup & Restore and take a '
-              'backup once if you haven\'t already — it writes a JSON '
-              'file into a "Download/BACKUP XPENC" folder.\n\n'
-              'Then pick that same folder here so Connector can read and '
-              'write it.',
-              textAlign: TextAlign.center,
-            ),
+            Text(widget.app.folderSetupHint, textAlign: TextAlign.center),
             const SizedBox(height: 32),
             FilledButton.icon(
               onPressed: _picking ? null : _pickFolder,

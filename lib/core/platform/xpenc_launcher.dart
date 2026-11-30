@@ -13,3 +13,14 @@ class XpencLauncher {
   static Future<bool> open() async =>
       await _channel.invokeMethod<bool>('launch', _package) ?? false;
 }
+
+/// The same for any app Connector backs up (`SyncApp.packageName`).
+class AppLauncher {
+  static const _channel = MethodChannel('conectr/apps');
+
+  static Future<bool> isInstalled(String packageName) async =>
+      await _channel.invokeMethod<bool>('isInstalled', packageName) ?? false;
+
+  static Future<bool> open(String packageName) async =>
+      await _channel.invokeMethod<bool>('launch', packageName) ?? false;
+}

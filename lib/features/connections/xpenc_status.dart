@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/apps/sync_app.dart';
 import '../../core/backup/backup_destination.dart';
 import '../../core/format/when.dart';
 import '../../core/providers.dart';
@@ -34,10 +35,10 @@ class XpencStatus {
 /// Watching this while backup is set up keeps [backupControllerProvider]
 /// alive — which runs the "check on open" sync. The Dashboard watches it
 /// from launch, so that check runs whichever tab is showing.
-final xpencStatusProvider = Provider<XpencStatus>((ref) {
+final appStatusProvider = Provider.family<XpencStatus, SyncApp>((ref, app) {
   final destination = ref.watch(backupDestinationProvider);
   final connected = ref.watch(backupConnectedProvider);
-  final folder = ref.watch(backupFolderUriProvider);
+  final folder = ref.watch(backupFolderUriProvider(app));
 
   bool loading(AsyncValue<Object?> v) => v.isLoading && !v.hasValue;
   if (loading(destination) ||
@@ -57,7 +58,7 @@ final xpencStatusProvider = Provider<XpencStatus>((ref) {
       tone: StatusTone.off,
       icon: Icons.link_off,
       title: 'Not connected',
-      detail: 'Choose where to back up XPENC',
+      detail: 'Choose where to back up ${app.name}',
     );
   }
   if (connected.value != true) {
@@ -67,19 +68,19 @@ final xpencStatusProvider = Provider<XpencStatus>((ref) {
       title: 'Not connected',
       detail: where == BackupDestination.exoCloud
           ? 'Unlock ExoCloud on this phone to back up'
-          : 'Connect ${where.label} to back up XPENC',
+          : 'Connect ${where.label} to back up ${app.name}',
     );
   }
   if (folder.value == null) {
-    return const XpencStatus(
+    return XpencStatus(
       tone: StatusTone.off,
       icon: Icons.folder_off_outlined,
       title: 'Almost connected',
-      detail: "Pick XPENC's backup folder to finish",
+      detail: "Pick ${app.name}'s backup folder to finish",
     );
   }
 
-  final view = ref.watch(backupControllerProvider);
+  final view = ref.watch(backupControllerProvider(app));
   final sync = view.sync;
   final remote = sync.remote;
   final last = remote?.backupModifiedAt;
@@ -112,7 +113,9 @@ final xpencStatusProvider = Provider<XpencStatus>((ref) {
       StatusTone.attention,
       Icons.download_done,
       'Ready to import',
-      'Open XPENC to take in the newest backup',
+      app == SyncApp.planr
+          ? 'Open PLANR and tap "Use it here"'
+          : 'Open XPENC to take in the newest backup',
     );
   }
   if (view.waitingForImport) {
@@ -129,7 +132,7 @@ final xpencStatusProvider = Provider<XpencStatus>((ref) {
       StatusTone.attention,
       Icons.cloud_upload_outlined,
       'New backup to upload',
-      lastLine ?? "XPENC made a backup ${where.label} doesn't have yet",
+      lastLine ?? "${app.name} made a backup ${where.label} doesn't have yet",
     );
   }
   if (remote == null) {
@@ -137,7 +140,7 @@ final xpencStatusProvider = Provider<XpencStatus>((ref) {
       StatusTone.attention,
       Icons.cloud_off_outlined,
       'Not backed up yet',
-      'Make a backup in XPENC, then upload it',
+      'Make a backup in ${app.name}, then upload it',
     );
   }
   return make(
@@ -147,6 +150,9 @@ final xpencStatusProvider = Provider<XpencStatus>((ref) {
     lastLine!,
   );
 });
+
+/// XPENC's status — the app the Dashboard always shows first.
+final xpencStatusProvider = appStatusProvider(SyncApp.xpenc);
 
 /// A small dot coloured by [tone] — monochrome theme, so only problems get
 /// a colour.

@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:conectr/core/apps/sync_app.dart';
 import 'package:conectr/core/backup/backup_meta.dart';
 import 'package:conectr/core/backup/backup_store.dart';
 import 'package:conectr/core/backup/git_blob_sha.dart';
@@ -162,7 +163,11 @@ class _FakeExoCloud implements ExoCloudApi {
   var _clock = DateTime.utc(2026, 11, 27);
 
   @override
-  Future<ExoCloudRow?> row(String token, {String? id}) async {
+  Future<ExoCloudRow?> row(
+    String token, {
+    String? id,
+    SyncApp app = SyncApp.xpenc,
+  }) async {
     final found = id == null
         ? (rows.isEmpty ? null : rows.last)
         : rows.where((r) => r['id'] == id).firstOrNull;
@@ -188,6 +193,7 @@ class _FakeExoCloud implements ExoCloudApi {
   @override
   Future<({ExoCloudRow backup, List<String> removed})> commit(
     String token, {
+    SyncApp app = SyncApp.xpenc,
     required String objectPath,
     required String? replacingId,
     required int sizeBytes,

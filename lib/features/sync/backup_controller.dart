@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/apps/sync_app.dart';
 import '../../core/background/auto_sync.dart';
 import '../../core/backup/backup_meta.dart';
 import '../../core/backup/backup_sync_service.dart';
@@ -71,11 +72,16 @@ class BackupView {
   );
 }
 
-/// XPENC's connection page's state and actions. Errors from actions propagate to
-/// the screen, which shows them via `SyncFailure`; the automatic check on
-/// open records its own (see [AutoSyncRunner]).
+/// An app's connection page's state and actions — one per [app]. Errors
+/// from actions propagate to the screen, which shows them via
+/// `SyncFailure`; the automatic check on open records its own (see
+/// [AutoSyncRunner]).
 class BackupController extends Notifier<BackupView> {
-  BackupSyncService get _service => ref.read(backupSyncServiceProvider);
+  BackupController(this.app);
+
+  final SyncApp app;
+
+  BackupSyncService get _service => ref.read(backupSyncServiceProvider(app));
 
   @override
   BackupView build() {
@@ -165,7 +171,7 @@ class BackupController extends Notifier<BackupView> {
           'Import the backup from ${remote.deviceName ?? 'another phone'} '
               'first. Uploads from this phone wait until you do.',
         (NoLocalBackup(), NothingRemote()) =>
-          'Nothing to sync yet. Make a backup in XPENC first.',
+          'Nothing to sync yet. Make a backup in ${app.name} first.',
         _ => 'Everything is up to date.',
       };
     });
@@ -182,10 +188,11 @@ class BackupController extends Notifier<BackupView> {
     return _guard(BackupBusy.pull, () => _service.pull(force: true));
   }
 
-  /// Only opens it. XPENC takes the backup in and reports back through
-  /// `XpencProvider`; the card goes once the next sync applies that report
-  /// (or the user taps "I've imported it", for an older XPENC).
-  Future<void> openXpenc() => XpencLauncher.open();
+  /// Only opens it. XPENC takes the backup in by itself, PLANR offers it;
+  /// either reports back through its provider (`XpencProvider`,
+  /// `PlanrProvider`), and the card goes once the next sync applies that
+  /// report (or the user taps "I've imported it").
+  Future<void> openApp() => AppLauncher.open(app.packageName);
 
   /// The "I've imported it" button, for the backup the card showed.
   Future<void> confirmImported(RemoteBackup backup) async {
@@ -204,7 +211,7 @@ class BackupController extends Notifier<BackupView> {
   Future<void> dismissImport() async {
     await ref
         .read(secureStoreProvider)
-        .updateSyncState((s) => s.clearPendingImport());
+        .updateSyncState((s) => s.clearPendingImport(), app: app);
     await refresh();
   }
 
@@ -228,6 +235,7 @@ class BackupController extends Notifier<BackupView> {
   }
 }
 
-final backupControllerProvider = NotifierProvider<BackupController, BackupView>(
-  BackupController.new,
-);
+final backupControllerProvider =
+    NotifierProvider.family<BackupController, BackupView, SyncApp>(
+      BackupController.new,
+    );

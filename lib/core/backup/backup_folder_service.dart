@@ -4,6 +4,8 @@ import 'package:saf_stream/saf_stream.dart';
 import 'package:saf_util/saf_util.dart';
 import 'package:saf_util/saf_util_platform_interface.dart' show SafDocumentFile;
 
+import '../apps/sync_app.dart';
+
 /// Talks to XPENC's own backup folder — the public `Download/BACKUP XPENC`
 /// directory XPENC already writes symmetric JSON backups into (see
 /// XPENC's `structure.md` §"Backup & Export"). Connector never touches
@@ -35,23 +37,19 @@ class BackupFolderService {
     );
   }
 
-  /// XPENC names every backup `DDMMYYXPENCEBACKUP.json` (see XPENC's
-  /// `BackupService.backupFileName`), plus MediaStore's rare "(1)" suffix
-  /// when it couldn't replace a same-day file. Matching that — not just any
-  /// `.json` — keeps the file Connector itself writes here on restore from
-  /// being mistaken for XPENC's newest backup and pushed straight back up.
-  static final _xpencBackupName = RegExp(
-    r'^\d{6}XPENCEBACKUP(\s?\(\d+\))?\.json$',
-  );
-
-  /// The most recently modified backup XPENC has written to the folder, or
-  /// null if none exist yet.
-  Future<SafDocumentFile?> findLatestBackupFile(String treeUri) async {
+  /// The most recently modified backup [app] has written to the folder, or
+  /// null if none exist yet. Only the app's own names count
+  /// (`SyncApp.localBackupName`, e.g. `DDMMYYXPENCEBACKUP.json`) — not just
+  /// any `.json` — so the file Connector itself writes here on a pull is
+  /// never mistaken for the app's newest backup and pushed straight back up.
+  Future<SafDocumentFile?> findLatestBackupFile(
+    String treeUri, {
+    SyncApp app = SyncApp.xpenc,
+  }) async {
+    final pattern = app.localBackupName;
     final entries = await _safUtil.list(treeUri);
     final jsonFiles =
-        entries
-            .where((e) => !e.isDir && _xpencBackupName.hasMatch(e.name))
-            .toList()
+        entries.where((e) => !e.isDir && pattern.hasMatch(e.name)).toList()
           ..sort((a, b) => b.lastModified.compareTo(a.lastModified));
     return jsonFiles.isEmpty ? null : jsonFiles.first;
   }

@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:conectr/core/apps/sync_app.dart';
 import 'package:conectr/core/backup/backup_folder_service.dart';
 import 'package:conectr/core/backup/backup_meta.dart';
 import 'package:conectr/core/backup/backup_sync_service.dart';
@@ -317,6 +318,114 @@ void main() {
       expect((await service.state()).problemNeedsReconnect, isTrue);
     });
   });
+  group('EXOBACKUPS', () {
+    test("XPENC's latest in the old XPENC-BACKUP repo is carried over, and a "
+        'phone that was in step stays in step', () async {
+      // Before 1.6: this phone uploaded "mine" to XPENC-BACKUP.
+      github.pushFrom('me', ago(60), 'mine', key: _FakeGithub.legacyKey);
+      final legacy = github.history(_FakeGithub.legacyKey).single;
+      await store.updateSyncState((s) {
+        s.baseVersionId = legacy.sha;
+        s.baseFileSha = gitBlobSha(utf8.encode('mine'));
+        s.lastHandledLocalModified = ago(60);
+      });
+      folder.xpencBackup(ago(60), 'mine');
+
+      expect(await service.pull(), isA<PullNotNeeded>());
+      expect(github.head, 'mine');
+      // The copy is this phone's base now: a new backup goes straight up.
+      folder.xpencBackup(ago(5), 'newer');
+      expect(await service.upload(), isA<Uploaded>());
+      expect(github.head, 'newer');
+      // The old repo is left as it was.
+      expect(github.history(_FakeGithub.legacyKey), hasLength(1));
+    });
+
+    test(
+      'another phone carried over first: same content, still in step',
+      () async {
+        github.pushFrom('me', ago(60), 'mine', key: _FakeGithub.legacyKey);
+        final legacy = github.history(_FakeGithub.legacyKey).single;
+        // The other phone's copy, made before this phone looked.
+        github.pushFrom('me', ago(60), 'mine');
+        await store.updateSyncState((s) {
+          s.baseVersionId = legacy.sha;
+          s.baseFileSha = gitBlobSha(utf8.encode('mine'));
+        });
+        expect(await service.pull(), isA<PullNotNeeded>());
+        expect((await service.state()).baseVersionId, github.commits.last.sha);
+      },
+    );
+
+    test('PLANR syncs on its own: its folder, its files, its state', () async {
+      await store.setBackupFolderUri('planr-tree', app: SyncApp.planr);
+      final planr = BackupSyncService(
+        backups: GithubBackupStore(github, store, app: SyncApp.planr),
+        folder: folder,
+        store: store,
+        device: _FakeDevice('me'),
+        app: SyncApp.planr,
+      );
+      expect(await planr.isSetUp(), isTrue);
+      folder.xpencBackup(ago(30), 'xpenc data');
+      expect(await planr.upload(), isA<NoLocalBackup>());
+
+      folder.planrBackup(ago(20), 'planr data');
+      expect(await planr.upload(), isA<Uploaded>());
+      expect(
+        utf8.decode(github.history(_FakeGithub.planrKey).single.bytes),
+        'planr data',
+      );
+      expect(github.commits, isEmpty);
+      expect((await planr.state()).lastUploadAt, isNotNull);
+      expect((await service.state()).lastUploadAt, isNull);
+
+      github.pushFrom(
+        'pixel',
+        ago(5),
+        'planr from pixel',
+        key: _FakeGithub.planrKey,
+      );
+      expect(await planr.pull(), isA<Pulled>());
+      expect(folder.content(SyncApp.planr.pulledFile), 'planr from pixel');
+      // Never mistaken for PLANR's own newest backup.
+      expect(await planr.upload(), isA<RemoteNotImported>());
+    });
+
+    test(
+      "PLANR's report of taking the pulled backup in lets uploads go on",
+      () async {
+        final root = Directory.systemTemp.createTempSync('conectr_planr_');
+        addTearDown(() => root.deleteSync(recursive: true));
+        await store.setBackupFolderUri('planr-tree', app: SyncApp.planr);
+        final planr = BackupSyncService(
+          backups: GithubBackupStore(github, store, app: SyncApp.planr),
+          folder: folder,
+          store: store,
+          device: _FakeDevice('me'),
+          inbox: inboxFor(SyncApp.planr, root: () async => root),
+          app: SyncApp.planr,
+        );
+        github.pushFrom('pixel', ago(60), 'pixel', key: _FakeGithub.planrKey);
+        expect(await planr.pull(), isA<Pulled>());
+        // What `PlanrProvider.confirmImport` writes.
+        final dir = Directory('${root.path}/planr')..createSync();
+        File('${dir.path}/${FileXpencInbox.importFile}').writeAsStringSync(
+          jsonEncode({
+            'sha': gitBlobSha(utf8.encode('pixel')),
+            'at': ago(10).millisecondsSinceEpoch,
+          }),
+        );
+        folder.planrBackup(ago(5), 'after import');
+        expect(await planr.upload(), isA<Uploaded>());
+        // PLANR finds the pulled file itself: nothing is left for it.
+        expect(
+          File('${dir.path}/${FileXpencInbox.inboxFile}').existsSync(),
+          isFalse,
+        );
+      },
+    );
+  });
 }
 
 class _Commit {
@@ -329,32 +438,52 @@ class _Commit {
 }
 
 class _FakeGithub implements GithubApi {
-  final commits = <_Commit>[];
+  /// Each file's history, by `repo/path`.
+  final _histories = <String, List<_Commit>>{};
+  var _shas = 0;
+
+  static const xpencKey = 'EXOBACKUPS/XPENC BACKUP/xpenc_backup.json';
+  static const planrKey = 'EXOBACKUPS/PLANR BACKUP/planr_backup.json';
+  static const legacyKey = 'XPENC-BACKUP/xpenc_backup.json';
+
+  List<_Commit> history(String key) => _histories.putIfAbsent(key, () => []);
+
+  /// XPENC's file in EXOBACKUPS — what most tests are about.
+  List<_Commit> get commits => history(xpencKey);
 
   /// Runs just before a write lands — to slip another phone's push in.
   void Function()? beforePut;
 
   String? get head => commits.isEmpty ? null : utf8.decode(commits.last.bytes);
 
-  void pushFrom(String deviceId, DateTime modified, String content) {
+  void pushFrom(
+    String deviceId,
+    DateTime modified,
+    String content, {
+    String key = xpencKey,
+  }) {
     final meta = BackupMeta(
       deviceId: deviceId,
       deviceName: deviceId,
       backupModifiedAt: modified,
       sourceFileName: '241026XPENCEBACKUP.json',
     );
-    _commit(meta.toCommitMessage(), utf8.encode(content));
+    _commit(key, meta.toCommitMessage(), utf8.encode(content));
   }
 
-  String _commit(String message, List<int> bytes) {
-    final sha = 'commit${commits.length}';
-    commits.add(_Commit(sha, message, DateTime.now().toUtc(), bytes));
+  String _commit(String key, String message, List<int> bytes) {
+    final sha = 'commit${_shas++}';
+    history(key).add(_Commit(sha, message, DateTime.now().toUtc(), bytes));
     return sha;
   }
 
-  _Commit? _at(String? ref) => ref == null
-      ? (commits.isEmpty ? null : commits.last)
-      : commits.where((c) => c.sha == ref).firstOrNull;
+  _Commit? _latest(String key) {
+    final h = history(key);
+    return h.isEmpty ? null : h.last;
+  }
+
+  _Commit? _at(String? ref) =>
+      _histories.values.expand((h) => h).where((c) => c.sha == ref).firstOrNull;
 
   /// Tokens GitHub refuses outright, and requests it refuses once (401)
   /// although the token is fine.
@@ -402,7 +531,7 @@ class _FakeGithub implements GithubApi {
     String path,
   ) async {
     await _authCheck(token);
-    final c = _at(null);
+    final c = _latest('$repo/$path');
     return c == null
         ? null
         : GithubCommit(sha: c.sha, message: c.message, date: c.date);
@@ -416,7 +545,7 @@ class _FakeGithub implements GithubApi {
     String path, {
     String? ref,
   }) async {
-    final c = _at(ref);
+    final c = ref == null ? _latest('$repo/$path') : _at(ref);
     return c == null
         ? null
         : GithubFile(
@@ -448,11 +577,12 @@ class _FakeGithub implements GithubApi {
     String? existingSha,
   }) async {
     beforePut?.call();
-    final current = _at(null);
+    final key = '$repo/$path';
+    final current = _latest(key);
     if (existingSha != (current == null ? null : gitBlobSha(current.bytes))) {
       throw GithubConflictException(409, 'does not match');
     }
-    final sha = _commit(commitMessage, contentBytes);
+    final sha = _commit(key, commitMessage, contentBytes);
     final c = _at(sha)!;
     return GithubCommit(sha: c.sha, message: c.message, date: c.date);
   }
@@ -464,6 +594,10 @@ class _FakeFolder implements BackupFolderService {
   /// XPENC writing its backup; same-day backups share a name.
   void xpencBackup(DateTime modified, String content) =>
       _files['241026XPENCEBACKUP.json'] = (modified, utf8.encode(content));
+
+  /// PLANR writing its backup.
+  void planrBackup(DateTime modified, String content) =>
+      _files['301126PLANRBACKUP.json'] = (modified, utf8.encode(content));
 
   String? content(String name) {
     final file = _files[name];
@@ -477,9 +611,12 @@ class _FakeFolder implements BackupFolderService {
   Future<bool> hasAccess(String treeUri) async => true;
 
   @override
-  Future<SafDocumentFile?> findLatestBackupFile(String treeUri) async {
+  Future<SafDocumentFile?> findLatestBackupFile(
+    String treeUri, {
+    SyncApp app = SyncApp.xpenc,
+  }) async {
     final xpenc = _files.entries
-        .where((e) => e.key.endsWith('XPENCEBACKUP.json'))
+        .where((e) => app.localBackupName.hasMatch(e.key))
         .toList();
     if (xpenc.isEmpty) return null;
     final e = xpenc.first;

@@ -2,6 +2,7 @@ import 'dart:ui';
 
 import 'package:workmanager/workmanager.dart';
 
+import '../apps/sync_app.dart';
 import '../backup/auto_sync_settings.dart';
 import '../backup/backup_folder_service.dart';
 import '../backup/backup_stores.dart';
@@ -37,16 +38,22 @@ void autoSyncDispatcher() {
       return true;
     }
     final store = SecureStore();
-    await AutoSyncRunner(
-      BackupSyncService(
-        backups: backupStoreFor(await cachedDestination(store), store),
-        folder: BackupFolderService(),
-        store: store,
-        device: DeviceIdentity(store),
-        inbox: FileXpencInbox(),
-      ),
-      store,
-    ).run(fromApp: false);
+    final destination = await cachedDestination(store);
+    // One app after another, each under the sync lock; an app that isn't
+    // set up on this phone returns straight away.
+    for (final app in SyncApp.values) {
+      await AutoSyncRunner(
+        BackupSyncService(
+          backups: backupStoreFor(destination, store, app: app),
+          folder: BackupFolderService(),
+          store: store,
+          device: DeviceIdentity(store),
+          inbox: inboxFor(app),
+          app: app,
+        ),
+        store,
+      ).run(fromApp: false);
+    }
     // Always "success": a failed run is recorded and retried on schedule,
     // not by WorkManager's own backoff.
     return true;
@@ -82,7 +89,7 @@ class AutoSyncRunner {
       // XPENC may have taken the pulled backup in since the last round.
       await _service.applyXpencImport();
       settings = await _store.getAutoSyncSettings();
-      state = await _store.getSyncState();
+      state = await _store.getSyncState(app: _service.app);
     } on SecureStoreException {
       // The keystore, for a moment. Nothing to report; next run retries.
       return;
@@ -96,16 +103,22 @@ class AutoSyncRunner {
         now,
       )) {
         await _service.upload();
-        await _store.updateSyncState((s) => s.lastAutoBackupRunAt = now);
+        await _store.updateSyncState(
+          (s) => s.lastAutoBackupRunAt = now,
+          app: _service.app,
+        );
       }
       if (settings.autoPull &&
           (fromApp || isPullCheckDue(state.lastPullCheckAt, now))) {
         final result = await _service.pull();
-        await _store.updateSyncState((s) => s.lastPullCheckAt = now);
+        await _store.updateSyncState(
+          (s) => s.lastPullCheckAt = now,
+          app: _service.app,
+        );
         // In the app, the dashboard's own card says it; a notification on
         // top would be noise.
         if (result is Pulled && !fromApp) {
-          await AppNotifications.newBackup(result.remote);
+          await AppNotifications.newBackup(result.remote, app: _service.app);
         }
       }
     } catch (e) {
@@ -115,10 +128,10 @@ class AutoSyncRunner {
       await _store.updateSyncState((s) {
         s.problem = failure.message;
         s.problemNeedsReconnect = failure.needsReconnect;
-      });
+      }, app: _service.app);
       // Once per distinct problem, not on every 15-minute retry.
       if (!fromApp && previous != failure.message) {
-        await AppNotifications.backupPaused(failure.message);
+        await AppNotifications.backupPaused(failure.message, app: _service.app);
       }
     }
   }
