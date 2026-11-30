@@ -113,9 +113,7 @@ final appStatusProvider = Provider.family<XpencStatus, SyncApp>((ref, app) {
       StatusTone.attention,
       Icons.download_done,
       'Ready to import',
-      app == SyncApp.planr
-          ? 'Open PLANR and tap "Use it here"'
-          : 'Open XPENC to take in the newest backup',
+      'Open ${app.name} to take in the newest backup',
     );
   }
   if (view.waitingForImport) {

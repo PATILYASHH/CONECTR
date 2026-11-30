@@ -387,8 +387,14 @@ void main() {
         key: _FakeGithub.planrKey,
       );
       expect(await planr.pull(), isA<Pulled>());
-      expect(folder.content(SyncApp.planr.pulledFile), 'planr from pixel');
-      // Never mistaken for PLANR's own newest backup.
+      // PLANR takes it from Connector's inbox, not from its folder.
+      expect(folder.content(SyncApp.planr.pulledFile), isNull);
+      expect(
+        (await planr.state()).pendingImportSha,
+        gitBlobSha(utf8.encode('planr from pixel')),
+      );
+      // Waits for PLANR's import before this phone's uploads go on.
+      folder.planrBackup(ago(1), 'stale planr');
       expect(await planr.upload(), isA<RemoteNotImported>());
     });
 
@@ -408,8 +414,25 @@ void main() {
         );
         github.pushFrom('pixel', ago(60), 'pixel', key: _FakeGithub.planrKey);
         expect(await planr.pull(), isA<Pulled>());
+        // What PLANR reads through `PlanrProvider`: XPENC's shape, in
+        // PLANR's own folder.
+        final dir = Directory('${root.path}/planr');
+        final inbox =
+            jsonDecode(
+                  File(
+                    '${dir.path}/${FileXpencInbox.inboxFile}',
+                  ).readAsStringSync(),
+                )
+                as Map<String, dynamic>;
+        expect(
+          (inbox['pending'] as Map<String, dynamic>)['sha'],
+          gitBlobSha(utf8.encode('pixel')),
+        );
+        expect(
+          File('${dir.path}/${FileXpencInbox.pendingFile}').readAsStringSync(),
+          'pixel',
+        );
         // What `PlanrProvider.confirmImport` writes.
-        final dir = Directory('${root.path}/planr')..createSync();
         File('${dir.path}/${FileXpencInbox.importFile}').writeAsStringSync(
           jsonEncode({
             'sha': gitBlobSha(utf8.encode('pixel')),
@@ -418,9 +441,9 @@ void main() {
         );
         folder.planrBackup(ago(5), 'after import');
         expect(await planr.upload(), isA<Uploaded>());
-        // PLANR finds the pulled file itself: nothing is left for it.
+        // Taken in: nothing waits any more.
         expect(
-          File('${dir.path}/${FileXpencInbox.inboxFile}').existsSync(),
+          File('${dir.path}/${FileXpencInbox.pendingFile}').existsSync(),
           isFalse,
         );
       },

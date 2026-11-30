@@ -134,13 +134,10 @@ class FileXpencInbox implements XpencInbox {
   }
 }
 
-/// Where [app] leaves its import report, and (XPENC) finds what's waiting.
-///
-/// PLANR finds a pulled backup in its own folder (`planr_backup.json`),
-/// offers it, and once taken in reports it through `PlanrProvider`
-/// (`call("confirmImport", sha, {at})`), which writes `planr/imported.json`.
+/// [app]'s inbox: the same files and shape for every app, each in its own
+/// folder (`xpenc/`, `planr/`), read through its own provider
+/// (`XpencProvider`, `PlanrProvider`). The app takes the waiting backup in
+/// by itself when nothing of its own would be lost, asks otherwise, and
+/// reports the import back the same way.
 XpencInbox inboxFor(SyncApp app, {Future<Directory> Function()? root}) =>
-    switch (app) {
-      SyncApp.xpenc => FileXpencInbox(root),
-      SyncApp.planr => FileXpencInbox(root, 'planr', false),
-    };
+    FileXpencInbox(root, app.id);
