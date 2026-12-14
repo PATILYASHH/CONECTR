@@ -5,6 +5,7 @@ import '../exocloud/exocloud_api.dart';
 import '../exocloud/exocloud_backup_store.dart';
 import '../github/github_api.dart';
 import '../github/github_backup_store.dart';
+import '../github/github_token_refresher.dart';
 import '../google/drive_api.dart';
 import '../google/drive_backup_store.dart';
 import '../storage/secure_store.dart';
@@ -25,6 +26,7 @@ BackupStore backupStoreFor(
     github ?? GithubApi(),
     store,
     app: app,
+    refresher: const EdgeGithubTokenRefresher(),
   ),
   BackupDestination.googleDrive => DriveBackupStore(
     DriveApi(),

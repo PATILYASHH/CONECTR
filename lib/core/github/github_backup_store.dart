@@ -5,20 +5,30 @@ import '../backup/backup_destination.dart';
 import '../backup/backup_meta.dart';
 import '../backup/backup_store.dart';
 import '../backup/sync_errors.dart';
+import '../backup/sync_lock.dart';
 import '../config/app_config.dart';
 import '../storage/secure_store.dart';
 import 'github_api.dart';
+import 'github_token_refresher.dart';
 
 /// Backups as commits of one file per app in the user's private
 /// `EXOBACKUPS` repo — `XPENC BACKUP/xpenc_backup.json`,
 /// `PLANR BACKUP/planr_backup.json` — so every app shares one repo. A
 /// version is a commit; the commit message carries [BackupMeta].
 class GithubBackupStore implements BackupStore {
-  GithubBackupStore(this._github, this._store, {this.app = SyncApp.xpenc});
+  GithubBackupStore(
+    this._github,
+    this._store, {
+    this.app = SyncApp.xpenc,
+    GithubTokenRefresher? refresher,
+  }) : _refresher = refresher;
 
   final GithubApi _github;
   final SecureStore _store;
   final SyncApp app;
+
+  /// Renews sign-ins that expire; null: they're never renewed.
+  final GithubTokenRefresher? _refresher;
 
   static const _repo = AppConfig.backupRepoName;
   String get _path => app.repoPath;
@@ -43,9 +53,12 @@ class GithubBackupStore implements BackupStore {
   ///   again in the app while the background job ran): try once more with
   ///   the new one;
   /// * GitHub may refuse one request yet, asked straight after, accept the
-  ///   token (`GET /user`): nothing to reconnect, try again next run.
+  ///   token (`GET /user`): nothing to reconnect, try again next run;
+  /// * the token may simply have expired (a GitHub App's last 8 hours):
+  ///   renew it with the refresh token and try again.
   ///
-  /// Only a token GitHub itself calls bad gets through as the 401.
+  /// Only a token GitHub itself calls bad, and that can't be renewed, gets
+  /// through as the 401.
   @override
   Future<T> guard<T>(Future<T> Function() attempt) async {
     final used = await _store.getGithubToken();
@@ -56,6 +69,7 @@ class GithubBackupStore implements BackupStore {
       final current = await _store.getGithubToken();
       if (current != null && current != used) return attempt();
       if (await _github.tokenWorks(used)) throw GithubAuthGlitchException();
+      if (await _renew(used)) return attempt();
       rethrow;
     }
   }
@@ -64,7 +78,31 @@ class GithubBackupStore implements BackupStore {
   Future<bool?> accessWorks() async {
     final token = await _store.getGithubToken();
     if (token == null) return false;
-    return _github.tokenWorks(token);
+    if (await _github.tokenWorks(token)) return true;
+    return _renew(token);
+  }
+
+  /// Swaps [dead] for a renewed token, if this sign-in can be renewed.
+  /// One renewal at a time across both engines: a refresh token works once.
+  Future<bool> _renew(String dead) async {
+    final refresher = _refresher;
+    if (refresher == null) return false;
+    return SyncLock.run(
+      () async {
+        // Renewed (or reconnected) by someone else while this waited.
+        final current = await _store.getGithubToken();
+        if (current != null && current != dead) return true;
+        final refreshToken = await _store.getGithubRefreshToken();
+        if (refreshToken == null) return false;
+        final fresh = await refresher.refresh(refreshToken);
+        if (fresh == null) return false;
+        await _store.setGithubToken(fresh.accessToken);
+        await _store.setGithubRefreshToken(fresh.refreshToken);
+        return true;
+      },
+      lock: SyncLock.githubTokenName,
+      wait: const Duration(seconds: 30),
+    );
   }
 
   @override

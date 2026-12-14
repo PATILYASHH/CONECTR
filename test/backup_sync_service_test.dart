@@ -11,6 +11,7 @@ import 'package:conectr/core/config/app_config.dart';
 import 'package:conectr/core/device/device_identity.dart';
 import 'package:conectr/core/github/github_api.dart';
 import 'package:conectr/core/github/github_backup_store.dart';
+import 'package:conectr/core/github/github_token_refresher.dart';
 import 'package:conectr/core/storage/secure_store.dart';
 import 'package:conectr/core/xpenc/xpenc_inbox.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -316,6 +317,77 @@ void main() {
       });
       await service.recheckAccess();
       expect((await service.state()).problemNeedsReconnect, isTrue);
+    });
+  });
+
+  group('an expired GitHub sign-in is renewed, not "Reconnect GitHub"', () {
+    late _FakeRefresher refresher;
+
+    setUp(() {
+      refresher = _FakeRefresher();
+      service = BackupSyncService(
+        backups: GithubBackupStore(github, store, refresher: refresher),
+        folder: folder,
+        store: store,
+        device: _FakeDevice('me'),
+      );
+    });
+
+    test('the sync goes on with the renewed token', () async {
+      await store.setGithubRefreshToken('ghr_old');
+      github.pushFrom('pixel', ago(120), 'pixel data');
+      github.revoked.add('token');
+      refresher.next = const GithubTokens(
+        accessToken: 'renewed',
+        refreshToken: 'ghr_new',
+      );
+
+      expect(await service.pull(), isA<Pulled>());
+      expect(refresher.used, ['ghr_old']);
+      expect(await store.getGithubToken(), 'renewed');
+      expect(await store.getGithubRefreshToken(), 'ghr_new');
+    });
+
+    test('opening the app renews it and clears the red card', () async {
+      await store.setGithubRefreshToken('ghr_old');
+      github.revoked.add('token');
+      refresher.next = const GithubTokens(accessToken: 'renewed');
+      await store.updateSyncState((s) {
+        s.problem = 'GitHub access was revoked or has expired.';
+        s.problemNeedsReconnect = true;
+      });
+
+      await service.recheckAccess();
+      expect((await service.state()).problem, isNull);
+      expect(await store.getGithubToken(), 'renewed');
+      // GitHub gave no new refresh token: the spent one isn't kept.
+      expect(await store.getGithubRefreshToken(), isNull);
+    });
+
+    test('a sign-in that never expires is not renewed', () async {
+      github.pushFrom('pixel', ago(120), 'pixel data');
+      github.revoked.add('token');
+      await expectLater(
+        service.pull(),
+        throwsA(
+          isA<GithubApiException>().having((e) => e.statusCode, 'status', 401),
+        ),
+      );
+      expect(refresher.used, isEmpty);
+    });
+
+    test('a refresh token GitHub refuses still says reconnect', () async {
+      await store.setGithubRefreshToken('ghr_spent');
+      github.pushFrom('pixel', ago(120), 'pixel data');
+      github.revoked.add('token');
+      refresher.next = null;
+      await expectLater(
+        service.pull(),
+        throwsA(
+          isA<GithubApiException>().having((e) => e.statusCode, 'status', 401),
+        ),
+      );
+      expect(await store.getGithubToken(), 'token');
     });
   });
   group('EXOBACKUPS', () {
@@ -682,4 +754,15 @@ class _FakeDevice implements DeviceIdentity {
 
   @override
   Future<void> rename(String name) async {}
+}
+
+class _FakeRefresher implements GithubTokenRefresher {
+  GithubTokens? next;
+  final used = <String>[];
+
+  @override
+  Future<GithubTokens?> refresh(String refreshToken) async {
+    used.add(refreshToken);
+    return next;
+  }
 }

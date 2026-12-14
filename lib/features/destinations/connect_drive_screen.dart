@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/apps/sync_app.dart';
 import '../../core/google/drive_backup_store.dart';
 import '../../core/google/google_auth.dart';
 import '../../core/providers.dart';
@@ -29,9 +30,11 @@ class _ConnectDriveScreenState extends ConsumerState<ConnectDriveScreen> {
       final email = await GoogleAuth.connectDrive();
       final store = ref.read(secureStoreProvider);
       await store.setDriveEmail(email);
-      await store.updateSyncState((s) {
-        if (s.problemNeedsReconnect) s.clearProblem();
-      });
+      for (final app in SyncApp.values) {
+        await store.updateSyncState((s) {
+          if (s.problemNeedsReconnect) s.clearProblem();
+        }, app: app);
+      }
       ref.invalidate(driveEmailProvider);
     } catch (e) {
       final text = '$e'.toLowerCase();
