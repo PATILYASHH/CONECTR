@@ -1,5 +1,6 @@
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../apps/sync_app.dart';
 import '../background/auto_sync.dart';
 import '../config/app_config.dart';
 import '../shared/shared_sync.dart';
@@ -55,19 +56,33 @@ class AuthService {
         if (!fresh) return;
         // A fresh token overwrites whatever couldn't be read.
         await _secureStore.setGithubToken(providerToken);
+        await _secureStore.setGithubRefreshToken(
+          session!.providerRefreshToken,
+        );
         onSaved();
         return;
       }
       if (stored == providerToken || (!fresh && stored != null)) return;
       await _secureStore.setGithubToken(providerToken);
+      // Only a sign-in that just finished carries the refresh token that
+      // belongs with this access token; a restored one may carry an older,
+      // spent one.
+      if (fresh) {
+        await _secureStore.setGithubRefreshToken(
+          session!.providerRefreshToken,
+        );
+      }
       final login = _githubLogin(session!.user);
       if (login != null) {
         await _secureStore.setGithubLogin(login);
       }
-      // A fresh token is exactly what a "Reconnect GitHub" problem needed.
-      await _secureStore.updateSyncState((s) {
-        if (s.problemNeedsReconnect) s.clearProblem();
-      });
+      // A fresh token is exactly what a "Reconnect GitHub" problem needed —
+      // for every app that syncs, not only XPENC: PLANR's card stayed red.
+      for (final app in SyncApp.values) {
+        await _secureStore.updateSyncState((s) {
+          if (s.problemNeedsReconnect) s.clearProblem();
+        }, app: app);
+      }
       onSaved();
     });
   }

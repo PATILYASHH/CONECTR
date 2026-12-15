@@ -33,6 +33,10 @@ class SyncLock {
   /// `SessionTokens`).
   static const sessionName = 'connector-session-lock';
 
+  /// Held while an expired GitHub sign-in is renewed: a refresh token works
+  /// once, so two engines renewing at the same moment would both fail.
+  static const githubTokenName = 'connector-github-token-lock';
+
   final ReceivePort _port;
   final String _name;
 

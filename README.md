@@ -107,6 +107,14 @@ To build it yourself, use **your own** project:
 3. **Connect them**: in Supabase → Authentication → Providers → GitHub, paste
    the Client ID and Secret. Under URL Configuration, add
    `conectr://login-callback` to the Redirect URLs.
+
+   Used a **GitHub App** instead of an OAuth App? Its sign-ins expire after
+   8 hours unless you turn off "Expire user authorization tokens" in the
+   app's settings. Either turn that off, or deploy the renewal function so
+   Connector renews them by itself:
+   `supabase secrets set GITHUB_CLIENT_ID=… GITHUB_CLIENT_SECRET=…`, then
+   `supabase functions deploy github-token-refresh`
+   (see [`supabase/functions/github-token-refresh`](supabase/functions/github-token-refresh/index.ts)).
 4. **Database**: run each file in [`supabase/migrations/`](supabase/migrations)
    once, in filename order, in the SQL Editor (or `supabase db push`). The
    backup-destinations migration also creates ExoCloud's private storage

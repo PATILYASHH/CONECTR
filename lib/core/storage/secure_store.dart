@@ -65,6 +65,7 @@ class SecureStore {
 
   static const _githubTokenKey = 'github_provider_token';
   static const _githubLoginKey = 'github_login';
+  static const _githubRefreshTokenKey = 'github_refresh_token';
   static const _backupFolderUriKey = 'backup_folder_uri';
   static const _autoBackupKey = 'auto_backup';
   static const _autoPullKey = 'auto_pull';
@@ -139,6 +140,7 @@ class SecureStore {
   Future<void> forgetDestination() async {
     for (final key in [
       _githubTokenKey,
+      _githubRefreshTokenKey,
       _githubLoginKey,
       _exoCloudKeyKey,
       _driveEmailKey,
@@ -156,6 +158,15 @@ class SecureStore {
   Future<void> setGithubToken(String token) => _write(_githubTokenKey, token);
 
   Future<String?> getGithubToken() => _read(_githubTokenKey);
+
+  /// Set only for GitHub sign-ins that expire (a GitHub App's, after 8
+  /// hours) — what renews them; see `GithubTokenRefresher`. Null deletes
+  /// it, as a sign-in that doesn't expire should.
+  Future<void> setGithubRefreshToken(String? token) => token == null
+      ? _delete(_githubRefreshTokenKey)
+      : _write(_githubRefreshTokenKey, token);
+
+  Future<String?> getGithubRefreshToken() => _read(_githubRefreshTokenKey);
 
   Future<void> setGithubLogin(String login) => _write(_githubLoginKey, login);
 
