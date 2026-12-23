@@ -1,6 +1,7 @@
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:intl/intl.dart';
 
+import '../ai/ai_actions.dart';
 import '../ai/ai_files.dart';
 import '../apps/sync_app.dart';
 import '../backup/backup_meta.dart';
@@ -31,6 +32,7 @@ class AppNotifications {
         android: AndroidInitializationSettings('@mipmap/ic_launcher'),
       ),
       onDidReceiveNotificationResponse: onTap,
+      onDidReceiveBackgroundNotificationResponse: aiNotificationBackground,
     );
     _ready = true;
   }
@@ -46,10 +48,16 @@ class AppNotifications {
       if (payload == openPlanrPayload) openPlanr();
     }
 
-    await _init(onTap: (response) => open(response.payload));
+    Future<void> respond(NotificationResponse response) async {
+      if (await AiActions.handle(response)) return;
+      open(response.payload);
+    }
+
+    await _init(onTap: (response) => respond(response).ignore());
     final launch = await _plugin.getNotificationAppLaunchDetails();
-    if (launch?.didNotificationLaunchApp ?? false) {
-      open(launch?.notificationResponse?.payload);
+    final response = launch?.notificationResponse;
+    if ((launch?.didNotificationLaunchApp ?? false) && response != null) {
+      await respond(response);
     }
   }
 
@@ -120,19 +128,27 @@ class AppNotifications {
     );
   }
 
-  /// An AI app suggested a change; it waits for the user in that app.
+  /// An AI app suggested a change. Accept opens [app] on it, which applies
+  /// it; Reject answers it from here. Nothing changes until one is tapped.
   static Future<void> aiSuggestion(AiApp app, String id, String summary) =>
       _show(
         // One per suggestion.
         200000 + id.hashCode.abs() % 100000,
         'AI suggestion for ${app.label}',
-        '$summary. Open ${app.label} to accept or reject it — nothing '
-            'changes until you do.',
+        summary,
         channel: 'ai',
         channelName: 'AI suggestions',
         channelDescription:
             'Changes an AI app like Claude suggests for XPENC or PLANR',
-        payload: app == AiApp.xpenc ? openXpencPayload : openPlanrPayload,
+        payload: AiActions.payload(app, id),
+        actions: [
+          AndroidNotificationAction(
+            AiActions.acceptAction,
+            'Accept',
+            showsUserInterface: true,
+          ),
+          AndroidNotificationAction(AiActions.rejectAction, 'Reject'),
+        ],
       );
 
   static String _money(int minor, String currency) {
@@ -152,6 +168,7 @@ class AppNotifications {
     String channelDescription =
         'New backups from your other phones, and backup problems',
     String? payload,
+    List<AndroidNotificationAction>? actions,
   }) async {
     await _init();
     await _plugin.show(
@@ -165,6 +182,7 @@ class AppNotifications {
           channelName,
           channelDescription: channelDescription,
           styleInformation: BigTextStyleInformation(body),
+          actions: actions,
         ),
       ),
     );

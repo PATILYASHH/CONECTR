@@ -35,7 +35,7 @@ import org.json.JSONObject
  * Design: docs/superpowers/specs/2026-12-23-ai-mcp-design.md.
  */
 object AiHandoff {
-    val METHODS = setOf("aiSnapshot", "aiRequests", "aiAnswer", "aiSync")
+    val METHODS = setOf("aiSnapshot", "aiRequests", "aiAnswer", "aiSync", "aiConfirmAccept")
 
     private const val MAX_SNAPSHOT_BYTES = 2 * 1024 * 1024
     private const val MAX_RESULT_BYTES = 4 * 1024
@@ -59,12 +59,45 @@ object AiHandoff {
             "aiAnswer" -> android.os.Bundle().apply {
                 putBoolean("ok", queueAnswer(context, app, arg, extras?.getString("status"), extras?.getString("result")))
             }
+            "aiConfirmAccept" -> android.os.Bundle().apply {
+                putBoolean("ok", confirmAccept(context, app, arg, extras?.getString("token")))
+            }
             "aiSync" -> android.os.Bundle().apply {
                 enqueueSync(context)
                 putBoolean("ok", true)
             }
             else -> null
         }
+
+    // ── Accept from the notification ───────────────────────────────────────
+
+    /** Extras CONECTR puts on the app's launch intent; see MainActivity. */
+    const val EXTRA_ACCEPT = "com.yash.xpenc.conectr.extra.AI_ACCEPT"
+    const val EXTRA_TOKEN = "com.yash.xpenc.conectr.extra.AI_TOKEN"
+    const val EXTRA_OPEN = "com.yash.xpenc.conectr.extra.AI_OPEN"
+    private const val ACCEPT_TTL_MS = 10 * 60_000L
+
+    /**
+     * A one-time token for the user's Accept tap on suggestion [id]. The app
+     * hands it back through [confirmAccept] before applying anything, so no
+     * other app can accept a suggestion by launching XPENC or PLANR itself.
+     */
+    fun issueAcceptToken(context: Context, app: String, id: String): String? {
+        if (!REQUEST_ID.matches(id)) return null
+        val dir = File(dir(context, app), "accept").apply { mkdirs() }
+        val token = java.util.UUID.randomUUID().toString()
+        return if (writeAtomically(File(dir, "$id.token"), token)) token else null
+    }
+
+    private fun confirmAccept(context: Context, app: String, id: String?, token: String?): Boolean {
+        if (id == null || token == null || !REQUEST_ID.matches(id)) return false
+        val file = File(File(dir(context, app), "accept"), "$id.token")
+        if (!file.exists()) return false
+        val ok = runCatching { file.readText() }.getOrNull() == token &&
+            System.currentTimeMillis() - file.lastModified() < ACCEPT_TTL_MS
+        file.delete()
+        return ok
+    }
 
     /**
      * `requests.json` without the suggestions the user already answered but
