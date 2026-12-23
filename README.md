@@ -137,7 +137,27 @@ To build it yourself, use **your own** project:
 
    Without `GOOGLE_WEB_CLIENT_ID` the app simply hides Google sign-in and
    Drive.
-6. **Run**:
+6. **AI apps (optional — MCP server)**, so Claude, ChatGPT and other AI apps
+   can read what XPENC and PLANR share and suggest changes the user approves
+   on the phone (design:
+   [`docs/superpowers/specs/2026-12-23-ai-mcp-design.md`](docs/superpowers/specs/2026-12-23-ai-mcp-design.md)):
+   1. Run `20261223000001_ai_mcp.sql` (step 4 covers it).
+   2. Authentication → **OAuth Server**: enable it, set the **Authorization
+      Path** to `/oauth/consent`, and allow **dynamic client registration**.
+   3. Authentication → URL Configuration: **Site URL** is where
+      [`website/oauth/consent.html`](website/oauth/consent.html) is served
+      (`https://conectr.exosynk.com`), and add
+      `https://conectr.exosynk.com/oauth/consent` to the Redirect URLs (Google
+      and GitHub sign-in on that page come back to it). Keep
+      `conectr://login-callback`.
+   4. The project must sign JWTs with an asymmetric key (ES256 or RS256);
+      JWT Signing Keys in Project Settings.
+   5. `supabase functions deploy mcp --no-verify-jwt`
+      (see [`supabase/functions/mcp`](supabase/functions/mcp/index.ts);
+      tests: `deno test supabase/functions/mcp`).
+   6. In the AI app, add a custom connector / MCP server:
+      `https://<project-ref>.supabase.co/functions/v1/mcp`.
+7. **Run**:
 
    ```sh
    cp dart_define.example.json dart_define.local.json   # fill in your values
