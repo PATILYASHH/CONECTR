@@ -156,6 +156,11 @@ class _AiConnectScreenState extends ConsumerState<AiConnectScreen> {
                           'CONECTR',
                       state: states?[AiApp.planr],
                     ),
+                    _AppTile(
+                      name: 'ExoMaps',
+                      where: 'Settings → CONECTR → Share with AI apps',
+                      state: states?[AiApp.exomaps],
+                    ),
                   ],
                 ),
                 Section(

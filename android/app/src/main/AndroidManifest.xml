@@ -69,6 +69,13 @@
             android:name=".PlanrProvider"
             android:authorities="com.yash.xpenc.conectr.planr"
             android:exported="true"/>
+        <!-- ExoMaps' way in: CONECTR for AI (saved places and location
+             alarms). Answers ExoMaps alone, checked by package name and
+             signing certificate. -->
+        <provider
+            android:name=".ExomapsProvider"
+            android:authorities="com.yash.xpenc.conectr.exomaps"
+            android:exported="true"/>
         <!-- Don't delete the meta-data below.
              This is used by the Flutter tool to generate GeneratedPluginRegistrant.java -->
         <meta-data
@@ -93,5 +100,8 @@
         <package android:name="com.yash.xpenc"/>
         <!-- PLANR: checking who asks PlanrProvider for XPENC's dues. -->
         <package android:name="com.exosynk.planr"/>
+        <!-- ExoMaps: checking who asks ExomapsProvider, and opening it from
+             an AI suggestion. -->
+        <package android:name="com.exosynk.exomaps"/>
     </queries>
 </manifest>

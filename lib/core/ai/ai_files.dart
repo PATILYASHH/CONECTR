@@ -7,9 +7,10 @@ import 'package:path_provider/path_provider.dart';
 /// the folders under `filesDir/` and the `app` column on the server.
 enum AiApp {
   xpenc,
-  planr;
+  planr,
+  exomaps;
 
-  String get label => name.toUpperCase();
+  String get label => this == exomaps ? 'ExoMaps' : name.toUpperCase();
 }
 
 /// One answer the user gave in XPENC or PLANR, waiting to go out.

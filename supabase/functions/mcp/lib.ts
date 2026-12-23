@@ -4,7 +4,7 @@
 //
 // Snapshot formats: docs/superpowers/specs/2026-12-23-ai-mcp-design.md.
 
-export type App = "xpenc" | "planr";
+export type App = "xpenc" | "planr" | "exomaps";
 
 // ── XPENC ──────────────────────────────────────────────────────────────────
 
@@ -135,6 +135,110 @@ export function asPlanr(data: unknown): PlanrSnapshot | null {
     !Array.isArray(d.reminders)
   ) return null;
   return d;
+}
+
+// ── ExoMaps ────────────────────────────────────────────────────────────────
+
+export interface EPlace {
+  id: string;
+  name: string;
+  lat: number;
+  lon: number;
+  list?: string | null;
+  note?: string | null;
+  address?: string | null;
+}
+export interface EAlarm {
+  id: string;
+  label: string;
+  lat: number;
+  lon: number;
+  radiusM: number;
+  trigger: "enter" | "leave";
+  enabled: boolean;
+  repeatDays?: number[]; // 1 = Monday … 7 = Sunday; empty = once
+  note?: string | null;
+  placeId?: string | null;
+}
+/** Saved places and location alarms only; never live location. */
+export interface ExomapsSnapshot {
+  format: "exomaps-ai";
+  version: 1;
+  updatedAt: number;
+  places: EPlace[];
+  alarms: EAlarm[];
+}
+
+export function asExomaps(data: unknown): ExomapsSnapshot | null {
+  const d = data as ExomapsSnapshot | null;
+  if (
+    !d || d.format !== "exomaps-ai" || d.version !== 1 ||
+    !Array.isArray(d.places) || !Array.isArray(d.alarms)
+  ) return null;
+  return d;
+}
+
+/** Great-circle distance in metres. */
+export function distanceM(
+  aLat: number,
+  aLon: number,
+  bLat: number,
+  bLon: number,
+): number {
+  const r = (d: number) => d * Math.PI / 180;
+  const h = Math.sin(r(bLat - aLat) / 2) ** 2 +
+    Math.cos(r(aLat)) * Math.cos(r(bLat)) * Math.sin(r(bLon - aLon) / 2) ** 2;
+  return 2 * 6371008.8 * Math.asin(Math.min(1, Math.sqrt(h)));
+}
+
+export interface PlaceFilter {
+  search?: string;
+  list?: string;
+  near?: { lat: number; lon: number; radiusM?: number };
+}
+
+/** Places matching [f], nearest first when `near` is given, else by name. */
+export function filterPlaces(s: ExomapsSnapshot, f: PlaceFilter) {
+  const q = f.search?.trim().toLowerCase();
+  const list = f.list?.trim().toLowerCase();
+  const out = s.places
+    .filter((p) =>
+      !q ||
+      `${p.name} ${p.note ?? ""} ${p.address ?? ""}`.toLowerCase().includes(q)
+    )
+    .filter((p) => !list || (p.list ?? "").toLowerCase() === list)
+    .map((p) => ({
+      ...p,
+      ...(f.near &&
+        {
+          distanceM: Math.round(
+            distanceM(f.near.lat, f.near.lon, p.lat, p.lon),
+          ),
+        }),
+    }))
+    .filter((p) => !f.near?.radiusM || (p.distanceM ?? 0) <= f.near.radiusM);
+  return f.near
+    ? out.sort((a, b) => (a.distanceM ?? 0) - (b.distanceM ?? 0))
+    : out.sort((a, b) => a.name.localeCompare(b.name));
+}
+
+const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+
+/** "Once", "Weekdays", "Mon, Fri". */
+export function describeDays(days: number[] = []): string {
+  const d = [...new Set(days)].filter((x) => x >= 1 && x <= 7).sort();
+  if (!d.length) return "Once";
+  if (d.length === 7) return "Every day";
+  if (d.join() === "1,2,3,4,5") return "Weekdays";
+  if (d.join() === "6,7") return "Weekends";
+  return d.map((x) => WEEKDAYS[x - 1]).join(", ");
+}
+
+/** "1.5 km" / "500 m". */
+export function metres(m: number): string {
+  return m < 1000
+    ? `${Math.round(m)} m`
+    : `${(m / 1000).toFixed(1).replace(/\.0$/, "")} km`;
 }
 
 // ── Money and dates ────────────────────────────────────────────────────────
