@@ -1,0 +1,174 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:conectr/core/ai/ai_api.dart';
+import 'package:conectr/core/ai/ai_files.dart';
+import 'package:conectr/core/ai/ai_sync.dart';
+import 'package:conectr/core/shared/session_tokens.dart';
+import 'package:conectr/core/shared/shared_api.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+/// CONECTR for AI through real files, as `AiHandoff.kt` leaves them: the
+/// server is a fake.
+void main() {
+  late Directory root;
+  late AiFiles files;
+  late _FakeApi api;
+  late List<String> announced;
+  TokenResult token = const HaveToken('access', 'me');
+
+  AiSync sync() => AiSync(
+    api: api,
+    files: files,
+    tokens: () async => token,
+    announce: (app, id, summary) async => announced.add('${app.name}:$id'),
+  );
+
+  File file(String path) => File('${root.path}/$path')..parent.createSync(recursive: true);
+
+  void snapshot(String app, int updatedAt) => file('$app/ai/snapshot.json')
+      .writeAsStringSync(jsonEncode({'format': '$app-ai', 'version': 1, 'updatedAt': updatedAt}));
+
+  Map<String, dynamic> requests(String app) =>
+      jsonDecode(file('$app/ai/requests.json').readAsStringSync()) as Map<String, dynamic>;
+
+  setUp(() {
+    root = Directory.systemTemp.createTempSync('ai_sync');
+    files = AiFiles(() async => root);
+    api = _FakeApi();
+    announced = [];
+    token = const HaveToken('access', 'me');
+  });
+
+  tearDown(() => root.deleteSync(recursive: true));
+
+  test('nothing shared: nothing touches the server', () async {
+    expect(await sync().run(), AiSyncOutcome.idle);
+    expect(api.calls, isEmpty);
+  });
+
+  test('uploads a new snapshot once, then only when the app builds another', () async {
+    snapshot('xpenc', 100);
+    expect(await sync().run(), AiSyncOutcome.synced);
+    expect(api.calls, ['put xpenc 100', 'pending xpenc']);
+
+    api.calls.clear();
+    await sync().run();
+    expect(api.calls, ['pending xpenc']);
+
+    api.calls.clear();
+    snapshot('xpenc', 200);
+    await sync().run();
+    expect(api.calls, ['put xpenc 200', 'pending xpenc']);
+  });
+
+  test('sharing turned off: the server copy goes, and the marker with it', () async {
+    snapshot('planr', 100);
+    await sync().run();
+    file('planr/ai/snapshot.json').deleteSync();
+    file('planr/ai/snapshot.off').writeAsStringSync('1');
+    api.calls.clear();
+
+    await sync().run();
+    expect(api.calls, ['delete planr', 'pending planr']);
+    expect(file('planr/ai/snapshot.off').existsSync(), isFalse);
+
+    api.calls.clear();
+    await sync().run(); // Nothing left to do for PLANR.
+    expect(api.calls, isEmpty);
+  });
+
+  test('answers go out oldest first; one already answered is dropped, not retried', () async {
+    snapshot('xpenc', 100);
+    file('xpenc/ai/answers/0001-a.json').writeAsStringSync(jsonEncode({'id': 'r1', 'status': 'applied', 'result': {'id': 9}}));
+    file('xpenc/ai/answers/0002-b.json').writeAsStringSync(jsonEncode({'id': 'r2', 'status': 'rejected'}));
+    api.refuse['r2'] = SharedApiException(400, 'not_pending');
+
+    expect(await sync().run(), AiSyncOutcome.synced);
+    expect(api.calls.where((c) => c.startsWith('answer')), ['answer r1 applied {"id":9}', 'answer r2 rejected null']);
+    expect(Directory('${root.path}/xpenc/ai/answers').listSync(), isEmpty);
+  });
+
+  test('an answer the server can\'t take yet stays queued', () async {
+    snapshot('xpenc', 100);
+    file('xpenc/ai/answers/0001-a.json').writeAsStringSync(jsonEncode({'id': 'r1', 'status': 'applied'}));
+    api.refuse['r1'] = SharedApiException(503, 'down');
+
+    expect(await sync().run(), AiSyncOutcome.unavailable);
+    expect(Directory('${root.path}/xpenc/ai/answers').listSync(), hasLength(1));
+  });
+
+  test('waiting suggestions reach the app; each is announced once', () async {
+    snapshot('xpenc', 100);
+    api.waiting['xpenc'] = [
+      {'id': 'r1', 'action': 'add_transaction', 'payload': {'amount': 45000}, 'summary': 'Add expense ₹450', 'created_at': 't1'},
+    ];
+    await sync().run();
+    final r = requests('xpenc');
+    expect(r['signedIn'], isTrue);
+    expect(r['me'], 'me');
+    expect((r['requests'] as List).single, {
+      'id': 'r1',
+      'action': 'add_transaction',
+      'payload': {'amount': 45000},
+      'summary': 'Add expense ₹450',
+      'createdAt': 't1',
+    });
+    expect(announced, ['xpenc:r1']);
+
+    api.waiting['xpenc']!.add({'id': 'r2', 'action': 'add_reminder', 'payload': {}, 'summary': 'x', 'created_at': 't2'});
+    await sync().run();
+    expect(announced, ['xpenc:r1', 'xpenc:r2']);
+  });
+
+  test('signed out: each app is told, nothing is sent', () async {
+    snapshot('xpenc', 100);
+    token = const SignedOut();
+    expect(await sync().run(), AiSyncOutcome.signedOut);
+    expect(requests('xpenc')['signedIn'], isFalse);
+    expect(api.calls, isEmpty);
+  });
+
+  test('an expired token is swapped once', () async {
+    snapshot('xpenc', 100);
+    api.refuseSessionOnce = true;
+    expect(await sync().run(), AiSyncOutcome.synced);
+    expect(api.calls, ['put xpenc 100', 'pending xpenc']);
+  });
+}
+
+class _FakeApi implements AiApi {
+  final calls = <String>[];
+  final refuse = <String, SharedApiException>{};
+  final waiting = <String, List<Map<String, dynamic>>>{};
+  bool refuseSessionOnce = false;
+
+  void _maybeRefuseSession() {
+    if (refuseSessionOnce) {
+      refuseSessionOnce = false;
+      throw SessionRefusedException();
+    }
+  }
+
+  @override
+  Future<void> putSnapshot(String token, AiApp app, Map<String, dynamic> data, int updatedAt) async {
+    _maybeRefuseSession();
+    calls.add('put ${app.name} $updatedAt');
+  }
+
+  @override
+  Future<void> deleteSnapshot(String token, AiApp app) async => calls.add('delete ${app.name}');
+
+  @override
+  Future<void> answer(String token, String id, String status, Map<String, dynamic>? result) async {
+    calls.add('answer $id $status ${result == null ? null : jsonEncode(result)}');
+    final e = refuse[id];
+    if (e != null) throw e;
+  }
+
+  @override
+  Future<List<Map<String, dynamic>>> pending(String token, AiApp app) async {
+    calls.add('pending ${app.name}');
+    return [...?waiting[app.name]];
+  }
+}

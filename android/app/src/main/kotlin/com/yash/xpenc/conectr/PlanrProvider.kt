@@ -29,6 +29,9 @@ import org.json.JSONObject
  *   blob sha, `at` when. Kept in `planr/imported.json` for the next sync to
  *   apply, which counts it only for the very file waiting
  *   (`BackupSyncService.applyXpencImport`).
+ * - `call("aiSnapshot" | "aiRequests" | "aiAnswer" | "aiSync")`: CONECTR for
+ *   AI — PLANR's snapshot for AI apps and their suggestions ([AiHandoff]);
+ *   suggestions changing is announced on `content://…planr/ai`.
  * - Changes: `notifyChange(content://com.yash.xpenc.conectr.planr)`, watched
  *   by PLANR while it runs.
  *
@@ -39,12 +42,16 @@ import org.json.JSONObject
  * works with a locally built PLANR.
  */
 class PlanrProvider : ContentProvider() {
-    override fun onCreate(): Boolean = true
+    override fun onCreate(): Boolean {
+        context?.let { AiHandoff.watch(it.applicationContext, "planr", AUTHORITY) }
+        return true
+    }
 
     override fun call(method: String, arg: String?, extras: Bundle?): Bundle? {
         val context = context ?: return null
-        if (method !in METHODS) return null
+        if (method !in METHODS && method !in AiHandoff.METHODS) return null
         if (!callerIsPlanr(context)) throw SecurityException("Only PLANR may read this.")
+        if (method in AiHandoff.METHODS) return AiHandoff.call(context, "planr", method, arg, extras)
         if (method == "pendingBackup") {
             return Bundle().apply {
                 putString("json", planrFile(context, INBOX).takeIf { it.exists() }?.readText())

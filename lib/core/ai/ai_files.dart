@@ -1,0 +1,180 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:path_provider/path_provider.dart';
+
+/// The apps that can share with AI apps through CONECTR. Their names are
+/// the folders under `filesDir/` and the `app` column on the server.
+enum AiApp {
+  xpenc,
+  planr;
+
+  String get label => name.toUpperCase();
+}
+
+/// One answer the user gave in XPENC or PLANR, waiting to go out.
+class QueuedAnswer {
+  const QueuedAnswer(this.file, this.id, this.status, this.result);
+  final File file;
+  final String id;
+
+  /// `applied`, `rejected` or `failed`.
+  final String status;
+  final Map<String, dynamic>? result;
+}
+
+/// Connector's half of the CONECTR-for-AI hand-off — files in
+/// `filesDir/<app>/ai/`, also read and written by `AiHandoff.kt`:
+///
+/// * `snapshot.json` — the app's latest snapshot (the provider writes it);
+///   `snapshot.off` once the app stopped sharing.
+/// * `uploaded.json` — which snapshot last reached the server (ours).
+/// * `answers/` — the user's answers to suggestions (the provider writes,
+///   [AiSync] sends and deletes).
+/// * `requests.json` — suggestions waiting for the app (ours; the provider
+///   serves it and tells the app it changed).
+/// * `seen.json` — suggestions already announced (ours).
+class AiFiles {
+  AiFiles([Future<Directory> Function()? root])
+    : _root = root ?? getApplicationSupportDirectory;
+
+  final Future<Directory> Function() _root;
+
+  Future<Directory> _dir(AiApp app, [String? sub]) async {
+    final base = '${(await _root()).path}/${app.name}/ai';
+    final dir = Directory(sub == null ? base : '$base/$sub');
+    await dir.create(recursive: true);
+    return dir;
+  }
+
+  /// The app shares, or did and stopped (a server copy may need deleting).
+  Future<bool> inUse(AiApp app) async {
+    final base = Directory('${(await _root()).path}/${app.name}/ai');
+    if (!base.existsSync()) return false;
+    return File('${base.path}/snapshot.json').existsSync() ||
+        File('${base.path}/snapshot.off').existsSync() ||
+        File('${base.path}/uploaded.json').existsSync();
+  }
+
+  Future<bool> sharingOff(AiApp app) async =>
+      File('${(await _dir(app)).path}/snapshot.off').existsSync();
+
+  Future<void> clearSharingOff(AiApp app) async {
+    final off = File('${(await _dir(app)).path}/snapshot.off');
+    if (off.existsSync()) await off.delete();
+  }
+
+  /// The snapshot and when the app built it, or null when there's none to
+  /// send or it's unreadable.
+  Future<({Map<String, dynamic> data, int updatedAt})?> snapshot(
+    AiApp app,
+  ) async {
+    final json = await _readJson(app, 'snapshot.json');
+    if (json is! Map<String, dynamic>) return null;
+    final at = json['updatedAt'];
+    if (at is! num || at <= 0) return null;
+    return (data: json, updatedAt: at.toInt());
+  }
+
+  /// When the snapshot that last reached the server was built; 0 for none.
+  Future<int> uploadedAt(AiApp app) async {
+    final json = await _readJson(app, 'uploaded.json');
+    return json is Map && json['updatedAt'] is num
+        ? (json['updatedAt'] as num).toInt()
+        : 0;
+  }
+
+  Future<void> setUploaded(AiApp app, int? updatedAt) async {
+    if (updatedAt == null) {
+      final f = File('${(await _dir(app)).path}/uploaded.json');
+      if (f.existsSync()) await f.delete();
+      return;
+    }
+    await _writeJson(app, 'uploaded.json', {'updatedAt': updatedAt});
+  }
+
+  /// Oldest first. Unreadable ones are deleted: there's nothing to send.
+  Future<List<QueuedAnswer>> answers(AiApp app) async {
+    final dir = await _dir(app, 'answers');
+    final files = [
+      for (final e in dir.listSync())
+        if (e is File && e.path.endsWith('.json')) e,
+    ]..sort((a, b) => a.path.compareTo(b.path));
+    final out = <QueuedAnswer>[];
+    for (final f in files) {
+      try {
+        final j = jsonDecode(await f.readAsString());
+        if (j is Map<String, dynamic> &&
+            j['id'] is String &&
+            j['status'] is String) {
+          out.add(
+            QueuedAnswer(
+              f,
+              j['id'] as String,
+              j['status'] as String,
+              j['result'] as Map<String, dynamic>?,
+            ),
+          );
+          continue;
+        }
+      } on FormatException {
+        // Falls through to delete.
+      } on FileSystemException {
+        continue; // Gone meanwhile.
+      }
+      await done(f);
+    }
+    return out;
+  }
+
+  Future<void> done(File f) async {
+    try {
+      await f.delete();
+    } on FileSystemException {
+      // Already gone.
+    }
+  }
+
+  /// What the app reads as its waiting suggestions.
+  Future<void> writeRequests(
+    AiApp app, {
+    required bool signedIn,
+    String? myId,
+    List<Map<String, dynamic>> requests = const [],
+    required DateTime now,
+  }) => _writeJson(app, 'requests.json', {
+    'version': 1,
+    'signedIn': signedIn,
+    'me': myId,
+    'syncedAt': now.millisecondsSinceEpoch,
+    'requests': requests,
+  });
+
+  Future<Set<String>> seen(AiApp app) async {
+    final j = await _readJson(app, 'seen.json');
+    return j is List ? j.whereType<String>().toSet() : <String>{};
+  }
+
+  Future<void> setSeen(AiApp app, Set<String> ids) =>
+      _writeJson(app, 'seen.json', ids.toList());
+
+  Future<Object?> _readJson(AiApp app, String name) async {
+    final f = File('${(await _dir(app)).path}/$name');
+    if (!f.existsSync()) return null;
+    try {
+      return jsonDecode(await f.readAsString());
+    } on FormatException {
+      return null;
+    } on FileSystemException {
+      return null;
+    }
+  }
+
+  Future<void> _writeJson(AiApp app, String name, Object json) async {
+    final dir = await _dir(app);
+    final file = File('${dir.path}/$name');
+    final temp = File('${dir.path}/$name.tmp');
+    await temp.writeAsString(jsonEncode(json), flush: true);
+    await temp.rename(file.path);
+  }
+}
