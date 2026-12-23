@@ -1,0 +1,845 @@
+// mcp: CONECTR as an MCP server, for Claude, ChatGPT and other AI apps.
+//
+// The AI signs in through Supabase's OAuth 2.1 server (the user approves it
+// on conectr.exosynk.com/oauth/consent) and every tool runs as that user,
+// so RLS keeps it to their own rows. It reads the snapshots XPENC and PLANR
+// handed CONECTR (`ai_snapshots`) and proposes changes (`ai_requests`) that
+// happen only once the user accepts them on the phone.
+//
+// Design: docs/superpowers/specs/2026-12-23-ai-mcp-design.md
+//
+// Deploy (verify_jwt off: withSupabase checks the token itself, and the
+// OAuth discovery request arrives without one):
+//   supabase functions deploy mcp --no-verify-jwt
+// Clients connect to https://<ref>.supabase.co/functions/v1/mcp
+
+import "jsr:@supabase/functions-js@2/edge-runtime.d.ts";
+import { pipeline } from "npm:@supabase/middleware@1.0.0";
+import {
+  withOAuthProtectedResource,
+  withSupabase,
+} from "npm:@supabase/server@1.10.0";
+import {
+  createMcpHandler,
+  McpServer,
+} from "npm:@modelcontextprotocol/server@2.5.0";
+import { z } from "npm:zod@4.6.7";
+import {
+  age,
+  type App,
+  asPlanr,
+  asXpenc,
+  checkTransaction,
+  describeTransaction,
+  filterReminders,
+  filterTransactions,
+  isDay,
+  money,
+  type PlanrSnapshot,
+  shortDay,
+  totals,
+  transactionSummary,
+  type XpencSnapshot,
+} from "./lib.ts";
+
+type Json = string | number | boolean | null | {
+  [key: string]: Json | undefined;
+} | Json[];
+
+interface Database {
+  public: {
+    Tables: {
+      ai_snapshots: {
+        Row: {
+          user_id: string;
+          app: App;
+          data: Json;
+          app_updated_at: string;
+          uploaded_at: string;
+        };
+        Insert: {
+          user_id?: string;
+          app: App;
+          data: Json;
+          app_updated_at: string;
+          uploaded_at?: string;
+        };
+        Update: { data?: Json; app_updated_at?: string; uploaded_at?: string };
+        Relationships: [];
+      };
+      ai_requests: {
+        Row: {
+          id: string;
+          user_id: string;
+          app: App;
+          action: string;
+          payload: Json;
+          summary: string;
+          status: "pending" | "applied" | "rejected" | "failed" | "cancelled";
+          result: Json | null;
+          client_id: string | null;
+          created_at: string;
+          decided_at: string | null;
+        };
+        Insert: { app: App; action: string; payload: Json; summary: string };
+        Update: Record<string, never>;
+        Relationships: [];
+      };
+    };
+    Views: Record<string, never>;
+    Functions: {
+      ai_request_decide: {
+        Args: { p_id: string; p_status: string; p_result?: Json };
+        Returns: Database["public"]["Tables"]["ai_requests"]["Row"];
+      };
+    };
+    Enums: Record<string, never>;
+    CompositeTypes: Record<string, never>;
+  };
+}
+
+const VERSION = "0.1.0";
+
+const INSTRUCTIONS =
+  `CONECTR connects you to the user's XPENC (offline money manager) and PLANR (offline planner).
+- Reads come from a snapshot the apps upload through CONECTR; every answer says how old it is.
+- You cannot change anything directly. propose_* tools queue a suggestion that the user accepts or rejects on their phone; say so when you use them, and check list_requests later for the outcome.
+- Money is in minor units (paise/cents) in *Minor fields; amount fields are formatted text. Dates are YYYY-MM-DD.
+- Call get_status first if you're unsure what is shared.`;
+
+const NOT_SHARED: Record<App, string> = {
+  xpenc:
+    'XPENC isn\'t shared with AI yet. In XPENC: Settings → Notifications → "Share with AI through CONECTR", then open XPENC once.',
+  planr:
+    'PLANR isn\'t shared with AI yet. In PLANR: Settings → Connected apps → "Share with AI through CONECTR", then open PLANR once.',
+};
+
+class ToolError extends Error {}
+
+function text(value: unknown) {
+  return {
+    content: [{
+      type: "text" as const,
+      text: typeof value === "string" ? value : JSON.stringify(value, null, 1),
+    }],
+  };
+}
+
+const READ = {
+  readOnlyHint: true,
+  destructiveHint: false,
+  openWorldHint: false,
+};
+const PROPOSE = {
+  readOnlyHint: false,
+  destructiveHint: false,
+  idempotentHint: false,
+  openWorldHint: false,
+};
+
+const day = z.string().describe("YYYY-MM-DD");
+
+Deno.serve(
+  pipeline(
+    [withOAuthProtectedResource(), withSupabase<Database>({ auth: "user" })],
+    async (req, { supabase }) => {
+      const now = Date.now();
+
+      async function snapshot(
+        app: App,
+      ): Promise<{ data: unknown; note: string } | null> {
+        const { data, error } = await supabase
+          .from("ai_snapshots")
+          .select("data, app_updated_at")
+          .eq("app", app)
+          .maybeSingle();
+        if (error) {
+          if (error.code === "42P01" || /does not exist/.test(error.message)) {
+            throw new ToolError(
+              "CONECTR for AI isn't set up on the server yet (ai_snapshots is missing).",
+            );
+          }
+          throw new ToolError(error.message);
+        }
+        if (!data) return null;
+        return {
+          data: data.data,
+          note: `${app.toUpperCase()} data as of ${
+            age(Date.parse(data.app_updated_at), now)
+          }`,
+        };
+      }
+
+      async function xpenc(): Promise<{ s: XpencSnapshot; note: string }> {
+        const got = await snapshot("xpenc");
+        if (!got) throw new ToolError(NOT_SHARED.xpenc);
+        const s = asXpenc(got.data);
+        if (!s) {
+          throw new ToolError(
+            "XPENC's snapshot is in a format this server doesn't know. Update CONECTR's server.",
+          );
+        }
+        return { s, note: got.note };
+      }
+
+      async function planr(): Promise<{ s: PlanrSnapshot; note: string }> {
+        const got = await snapshot("planr");
+        if (!got) throw new ToolError(NOT_SHARED.planr);
+        const s = asPlanr(got.data);
+        if (!s) {
+          throw new ToolError(
+            "PLANR's snapshot is in a format this server doesn't know. Update CONECTR's server.",
+          );
+        }
+        return { s, note: got.note };
+      }
+
+      async function propose(
+        app: App,
+        action: string,
+        payload: Json,
+        summary: string,
+      ) {
+        const { data, error } = await supabase
+          .from("ai_requests")
+          .insert({ app, action, payload, summary })
+          .select("id, status, created_at")
+          .single();
+        if (error) {
+          if (/ai_requests_full/.test(error.message)) {
+            throw new ToolError(
+              "50 suggestions are already waiting on the phone. Ask the user to accept or reject some first.",
+            );
+          }
+          throw new ToolError(error.message);
+        }
+        return text({
+          queued: summary,
+          requestId: data.id,
+          status: data.status,
+          next:
+            `Waiting for the user to accept it in ${app.toUpperCase()} on their phone. Nothing has changed yet.`,
+        });
+      }
+
+      // Tool errors go back to the AI as readable results, not protocol errors.
+      // deno-lint-ignore no-explicit-any
+      const guard = <A>(fn: (args: A) => Promise<any>) => async (args: A) => {
+        try {
+          return await fn(args);
+        } catch (e) {
+          const msg = e instanceof ToolError
+            ? e.message
+            : `Something went wrong: ${(e as Error).message}`;
+          if (!(e instanceof ToolError)) console.error("mcp tool failed", e);
+          return { ...text(msg), isError: true };
+        }
+      };
+
+      const handler = createMcpHandler(
+        () => {
+          const server = new McpServer({ name: "conectr", version: VERSION }, {
+            instructions: INSTRUCTIONS,
+          });
+
+          // ── Status ────────────────────────────────────────────────────────
+
+          server.registerTool(
+            "get_status",
+            {
+              title: "What CONECTR shares",
+              description:
+                "Which apps share data with AI, how fresh it is, and how many suggestions wait on the phone.",
+              inputSchema: z.object({}),
+              annotations: READ,
+            },
+            guard(async () => {
+              const { data: snaps, error } = await supabase.from("ai_snapshots")
+                .select("app, app_updated_at, uploaded_at");
+              if (error) throw new ToolError(error.message);
+              const { count } = await supabase
+                .from("ai_requests")
+                .select("id", { count: "exact", head: true })
+                .eq("status", "pending");
+              const apps = (["xpenc", "planr"] as App[]).map((app) => {
+                const s = snaps?.find((r) => r.app === app);
+                return s
+                  ? {
+                    app,
+                    shared: true,
+                    dataAsOf: age(Date.parse(s.app_updated_at), now),
+                    at: s.app_updated_at,
+                  }
+                  : { app, shared: false, howToShare: NOT_SHARED[app] };
+              });
+              return text({ apps, suggestionsWaitingOnPhone: count ?? 0 });
+            }),
+          );
+
+          // ── XPENC reads ───────────────────────────────────────────────────
+
+          server.registerTool(
+            "xpenc_accounts",
+            {
+              title: "XPENC accounts and categories",
+              description:
+                "Every XPENC account with its balance, and every category with its id. Use the ids in other tools.",
+              inputSchema: z.object({}),
+              annotations: READ,
+            },
+            guard(async () => {
+              const { s, note } = await xpenc();
+              return text({
+                note,
+                accounts: s.accounts.map((a) => ({
+                  id: a.id,
+                  name: a.name,
+                  type: a.type,
+                  balance: money(a.balance, a.currency ?? s.currency),
+                  balanceMinor: a.balance,
+                })),
+                categories: s.categories.map((c) => ({
+                  id: c.id,
+                  name: c.name,
+                  kind: c.kind,
+                  parent: c.parent ?? null,
+                })),
+              });
+            }),
+          );
+
+          const txFilter = {
+            from: day.optional().describe("First day, YYYY-MM-DD"),
+            to: day.optional().describe("Last day, YYYY-MM-DD"),
+            type: z.enum(["expense", "income", "transfer"]).optional(),
+            accountId: z.number().int().optional(),
+            categoryId: z.number().int().optional().describe(
+              "Includes its sub-categories",
+            ),
+            search: z.string().max(80).optional().describe(
+              "Matches payee, note, category and tags",
+            ),
+            minAmountMinor: z.number().int().optional(),
+            maxAmountMinor: z.number().int().optional(),
+          };
+
+          server.registerTool(
+            "xpenc_transactions",
+            {
+              title: "Find XPENC transactions",
+              description:
+                "Transactions matching the filters, newest first. The snapshot holds roughly the last 400 days.",
+              inputSchema: z.object({
+                ...txFilter,
+                limit: z.number().int().min(1).max(500).default(50),
+              }),
+              annotations: READ,
+            },
+            guard(async (a) => {
+              const { s, note } = await xpenc();
+              const found = filterTransactions(s, {
+                ...a,
+                minAmount: a.minAmountMinor,
+                maxAmount: a.maxAmountMinor,
+              });
+              found.sort((x, y) => y.date.localeCompare(x.date) || y.id - x.id);
+              return text({
+                note,
+                matched: found.length,
+                shown: Math.min(found.length, a.limit),
+                transactions: found.slice(0, a.limit).map((t) =>
+                  describeTransaction(s, t)
+                ),
+              });
+            }),
+          );
+
+          server.registerTool(
+            "xpenc_spending",
+            {
+              title: "XPENC totals",
+              description:
+                "Totals of expenses (or income) grouped by category, month, day, account or payee. Transfers never count.",
+              inputSchema: z.object({
+                ...txFilter,
+                type: z.enum(["expense", "income"]).default("expense"),
+                groupBy: z.enum([
+                  "category",
+                  "month",
+                  "day",
+                  "account",
+                  "payee",
+                ]).default("category"),
+                top: z.number().int().min(1).max(100).default(25),
+              }),
+              annotations: READ,
+            },
+            guard(async (a) => {
+              const { s, note } = await xpenc();
+              const found = filterTransactions(s, {
+                ...a,
+                minAmount: a.minAmountMinor,
+                maxAmount: a.maxAmountMinor,
+              });
+              const t = totals(s, found, a.groupBy);
+              return text({
+                note,
+                type: a.type,
+                from: a.from ?? "start of snapshot",
+                to: a.to ?? "today",
+                ...t,
+                groups: t.groups.slice(0, a.top),
+              });
+            }),
+          );
+
+          server.registerTool(
+            "xpenc_plans",
+            {
+              title: "XPENC budgets, Auto rules, loans, goals and people",
+              description:
+                "Budgets with what's spent, Auto rules (recurring bills, EMIs, income), loans, savings goals, and what people owe or are owed.",
+              inputSchema: z.object({
+                include: z.array(
+                  z.enum(["budgets", "autoRules", "loans", "goals", "people"]),
+                ).optional()
+                  .describe("Leave out for everything"),
+              }),
+              annotations: READ,
+            },
+            guard(async (a) => {
+              const { s, note } = await xpenc();
+              const want = new Set(
+                a.include ??
+                  ["budgets", "autoRules", "loans", "goals", "people"],
+              );
+              const cat = new Map(s.categories.map((c) => [c.id, c.name]));
+              const acc = new Map(s.accounts.map((c) => [c.id, c.name]));
+              const m = (n: number) => money(n, s.currency);
+              return text({
+                note,
+                ...(want.has("budgets") && {
+                  budgets: (s.budgets ?? []).map((b) => ({
+                    category: cat.get(b.categoryId) ?? `#${b.categoryId}`,
+                    period: b.period,
+                    budget: m(b.amount),
+                    spent: m(b.spent),
+                    left: m(b.amount - b.spent),
+                    used: b.amount
+                      ? `${Math.round((b.spent / b.amount) * 100)}%`
+                      : "—",
+                  })),
+                }),
+                ...(want.has("autoRules") && {
+                  autoRules: (s.autoRules ?? []).map((r) => ({
+                    id: r.id,
+                    name: r.name,
+                    kind: r.kind,
+                    amount: m(r.amount),
+                    frequency: r.frequency,
+                    nextDue: r.nextDue,
+                    from: acc.get(r.accountId),
+                    ...(r.toAccountId != null &&
+                      { into: acc.get(r.toAccountId) }),
+                    active: r.active,
+                  })),
+                }),
+                ...(want.has("loans") && {
+                  loans: (s.loans ?? []).map((l) => ({
+                    ...l,
+                    outstanding: m(l.outstanding),
+                    ...(l.emi != null && { emi: m(l.emi) }),
+                  })),
+                }),
+                ...(want.has("goals") && {
+                  goals: (s.goals ?? []).map((g) => ({
+                    name: g.name,
+                    saved: m(g.saved),
+                    target: m(g.target),
+                    progress: g.target
+                      ? `${Math.round((g.saved / g.target) * 100)}%`
+                      : "—",
+                    targetDate: g.targetDate ?? null,
+                  })),
+                }),
+                ...(want.has("people") && {
+                  people: (s.people ?? []).map((p) => ({
+                    id: p.id,
+                    name: p.name,
+                    [p.balance >= 0 ? "owesYou" : "youOwe"]: m(
+                      Math.abs(p.balance),
+                    ),
+                    due: p.due ?? null,
+                  })),
+                }),
+              });
+            }),
+          );
+
+          server.registerTool(
+            "xpenc_dues",
+            {
+              title: "What's due in XPENC",
+              description:
+                "Upcoming and overdue bills, EMIs, card bills, cash reminders and money lent or borrowed.",
+              inputSchema: z.object({
+                days: z.number().int().min(1).max(62).default(30).describe(
+                  "How far ahead",
+                ),
+              }),
+              annotations: READ,
+            },
+            guard(async (a) => {
+              const { s, note } = await xpenc();
+              const until = new Date(now + a.days * 86400000).toISOString()
+                .slice(0, 10);
+              return text({
+                note,
+                dues: (s.dues ?? []).filter((d) => d.due <= until),
+              });
+            }),
+          );
+
+          // ── PLANR reads ───────────────────────────────────────────────────
+
+          server.registerTool(
+            "planr_reminders",
+            {
+              title: "Find PLANR reminders",
+              description:
+                'Reminders, soonest first. Times are epoch ms and ISO; lists include "XPENC" for dues.',
+              inputSchema: z.object({
+                status: z.enum(["open", "done", "all"]).default("open"),
+                from: day.optional(),
+                to: day.optional(),
+                search: z.string().max(80).optional(),
+                listId: z.number().int().optional(),
+                limit: z.number().int().min(1).max(300).default(50),
+              }),
+              annotations: READ,
+            },
+            guard(async (a) => {
+              const { s, note } = await planr();
+              const lists = new Map((s.lists ?? []).map((l) => [l.id, l.name]));
+              const found = filterReminders(s, {
+                status: a.status,
+                search: a.search,
+                listId: a.listId,
+                fromMs: a.from ? Date.parse(`${a.from}T00:00:00Z`) : undefined,
+                toMs: a.to ? Date.parse(`${a.to}T23:59:59Z`) : undefined,
+              });
+              return text({
+                note,
+                matched: found.length,
+                lists: s.lists ?? [],
+                reminders: found.slice(0, a.limit).map((r) => ({
+                  id: r.id,
+                  title: r.title,
+                  ...(r.notes && { notes: r.notes }),
+                  ...(r.dueAt != null &&
+                    {
+                      due: new Date(r.dueAt).toISOString(),
+                      dueAt: r.dueAt,
+                      allDay: r.allDay ?? false,
+                    }),
+                  ...(r.listId != null &&
+                    { list: lists.get(r.listId) ?? r.listId }),
+                  ...(r.repeat && r.repeat !== "none" && { repeat: r.repeat }),
+                  completed: r.completed,
+                })),
+              });
+            }),
+          );
+
+          server.registerTool(
+            "planr_notes",
+            {
+              title: "Find PLANR notes",
+              description: "Notes, newest first, optionally matching a search.",
+              inputSchema: z.object({
+                search: z.string().max(80).optional(),
+                limit: z.number().int().min(1).max(100).default(20),
+              }),
+              annotations: READ,
+            },
+            guard(async (a) => {
+              const { s, note } = await planr();
+              const q = a.search?.toLowerCase();
+              const notes = (s.notes ?? [])
+                .filter((n) =>
+                  !q || `${n.title} ${n.body}`.toLowerCase().includes(q)
+                )
+                .sort((x, y) => y.updatedAt - x.updatedAt);
+              return text({
+                note,
+                matched: notes.length,
+                notes: notes.slice(0, a.limit),
+              });
+            }),
+          );
+
+          // ── Suggestions ───────────────────────────────────────────────────
+
+          server.registerTool(
+            "list_requests",
+            {
+              title: "Suggestions sent to the phone",
+              description:
+                "Changes proposed through CONECTR and what the user did with them.",
+              inputSchema: z.object({
+                status: z.enum([
+                  "pending",
+                  "applied",
+                  "rejected",
+                  "failed",
+                  "cancelled",
+                  "all",
+                ]).default("all"),
+                limit: z.number().int().min(1).max(100).default(20),
+              }),
+              annotations: READ,
+            },
+            guard(async (a) => {
+              let q = supabase
+                .from("ai_requests")
+                .select(
+                  "id, app, action, summary, status, result, created_at, decided_at",
+                )
+                .order("created_at", { ascending: false })
+                .limit(a.limit);
+              if (a.status !== "all") q = q.eq("status", a.status);
+              const { data, error } = await q;
+              if (error) throw new ToolError(error.message);
+              return text({ requests: data });
+            }),
+          );
+
+          server.registerTool(
+            "cancel_request",
+            {
+              title: "Withdraw a suggestion",
+              description:
+                "Withdraws a suggestion the user hasn't answered yet.",
+              inputSchema: z.object({ requestId: z.string().uuid() }),
+              annotations: { ...PROPOSE, idempotentHint: true },
+            },
+            guard(async (a) => {
+              const { error } = await supabase.rpc("ai_request_decide", {
+                p_id: a.requestId,
+                p_status: "cancelled",
+              });
+              if (error) {
+                throw new ToolError(
+                  /not_pending/.test(error.message)
+                    ? "That suggestion was already answered or withdrawn."
+                    : error.message,
+                );
+              }
+              return text({ cancelled: a.requestId });
+            }),
+          );
+
+          server.registerTool(
+            "propose_xpenc_transaction",
+            {
+              title: "Suggest an XPENC transaction",
+              description:
+                "Queues an expense, income or transfer for the user to accept in XPENC. Get account and category ids from xpenc_accounts first.",
+              inputSchema: z.object({
+                type: z.enum(["expense", "income", "transfer"]),
+                amountMinor: z.number().int().positive().describe(
+                  "In paise/cents: ₹450 is 45000",
+                ),
+                date: day,
+                accountId: z.number().int(),
+                toAccountId: z.number().int().optional().describe(
+                  "Transfers only",
+                ),
+                categoryId: z.number().int().optional(),
+                payee: z.string().max(80).optional(),
+                note: z.string().max(300).optional(),
+              }),
+              annotations: PROPOSE,
+            },
+            guard(async (a) => {
+              const { s } = await xpenc();
+              const p = { ...a, amount: a.amountMinor };
+              const bad = checkTransaction(s, p);
+              if (bad) throw new ToolError(bad);
+              const { amountMinor: _drop, ...rest } = a;
+              return propose("xpenc", "add_transaction", {
+                ...rest,
+                amount: a.amountMinor,
+              }, transactionSummary(s, p));
+            }),
+          );
+
+          server.registerTool(
+            "propose_xpenc_reminder",
+            {
+              title: "Suggest an XPENC payment reminder",
+              description:
+                "Queues a cash reminder (pay or collect money by a date) for the user to accept in XPENC.",
+              inputSchema: z.object({
+                title: z.string().min(1).max(60),
+                direction: z.enum(["pay", "receive"]),
+                dueDate: day,
+                amountMinor: z.number().int().positive().optional(),
+                notifyDaysBefore: z.number().int().min(0).max(7).default(1),
+              }),
+              annotations: PROPOSE,
+            },
+            guard(async (a) => {
+              if (!isDay(a.dueDate)) {
+                throw new ToolError("dueDate must be YYYY-MM-DD");
+              }
+              const got = await snapshot("xpenc");
+              const cur = (got && asXpenc(got.data)?.currency) || "INR";
+              const amt = a.amountMinor != null
+                ? ` ${money(a.amountMinor, cur)}`
+                : "";
+              const verb = a.direction === "pay" ? "Pay" : "Collect";
+              return propose(
+                "xpenc",
+                "add_reminder",
+                {
+                  title: a.title,
+                  direction: a.direction,
+                  dueDate: a.dueDate,
+                  notifyDaysBefore: a.notifyDaysBefore,
+                  ...(a.amountMinor != null && { amount: a.amountMinor }),
+                },
+                `Reminder: ${verb}${amt} — ${a.title}, by ${
+                  shortDay(a.dueDate)
+                }`,
+              );
+            }),
+          );
+
+          server.registerTool(
+            "propose_planr_reminder",
+            {
+              title: "Suggest a PLANR reminder",
+              description:
+                "Queues a new reminder for the user to accept in PLANR. Give `at` (ISO date-time with offset) or `date` for an all-day one.",
+              inputSchema: z.object({
+                title: z.string().min(1).max(120),
+                notes: z.string().max(1000).optional(),
+                at: z.string().datetime({ offset: true }).optional().describe(
+                  "e.g. 2026-12-24T09:30:00+05:30",
+                ),
+                date: day.optional().describe("All-day reminder"),
+                listId: z.number().int().optional(),
+              }),
+              annotations: PROPOSE,
+            },
+            guard(async (a) => {
+              if (!a.at && !a.date) {
+                throw new ToolError(
+                  "Give `at` (date-time) or `date` (all-day).",
+                );
+              }
+              if (a.date && !isDay(a.date)) {
+                throw new ToolError("date must be YYYY-MM-DD");
+              }
+              const when = a.at ? new Date(a.at) : null;
+              const payload = {
+                title: a.title,
+                ...(a.notes && { notes: a.notes }),
+                ...(when
+                  ? { dueAt: when.getTime(), allDay: false }
+                  : { date: a.date!, allDay: true }),
+                ...(a.listId != null && { listId: a.listId }),
+              };
+              const whenText = a.at
+                ? a.at.replace("T", " ").slice(0, 16)
+                : `${shortDay(a.date!)} (all day)`;
+              return await propose(
+                "planr",
+                "add_reminder",
+                payload,
+                `New reminder: ${a.title} — ${whenText}`,
+              );
+            }),
+          );
+
+          server.registerTool(
+            "propose_planr_update",
+            {
+              title: "Suggest a change to a PLANR reminder",
+              description:
+                "Queues ticking off, renaming, rescheduling or re-noting a reminder (ids from planr_reminders).",
+              inputSchema: z.object({
+                id: z.number().int(),
+                complete: z.boolean().optional().describe("true ticks it off"),
+                title: z.string().min(1).max(120).optional(),
+                notes: z.string().max(1000).optional(),
+                at: z.string().datetime({ offset: true }).optional(),
+              }),
+              annotations: PROPOSE,
+            },
+            guard(async (a) => {
+              const { s } = await planr();
+              const r = s.reminders.find((r) => r.id === a.id);
+              if (!r) {
+                throw new ToolError(
+                  `No reminder with id ${a.id} — call planr_reminders for the ids.`,
+                );
+              }
+              if (a.complete) {
+                return propose(
+                  "planr",
+                  "complete_reminder",
+                  { id: a.id },
+                  `Tick off: ${r.title}`,
+                );
+              }
+              const changes = {
+                ...(a.title && { title: a.title }),
+                ...(a.notes != null && { notes: a.notes }),
+                ...(a.at && { dueAt: new Date(a.at).getTime() }),
+              };
+              if (!Object.keys(changes).length) {
+                throw new ToolError("Nothing to change.");
+              }
+              const what = [
+                a.title && `rename to "${a.title}"`,
+                a.at && `move to ${a.at.replace("T", " ").slice(0, 16)}`,
+                a.notes != null && "new notes",
+              ]
+                .filter(Boolean).join(", ");
+              return propose("planr", "update_reminder", {
+                id: a.id,
+                ...changes,
+              }, `Change "${r.title}": ${what}`);
+            }),
+          );
+
+          server.registerTool(
+            "propose_planr_note",
+            {
+              title: "Suggest a PLANR note",
+              description:
+                "Queues a new note for the user to accept in PLANR — a plan, a list, a summary.",
+              inputSchema: z.object({
+                title: z.string().min(1).max(120),
+                body: z.string().min(1).max(8000),
+              }),
+              annotations: PROPOSE,
+            },
+            guard(async (a) =>
+              await propose("planr", "add_note", {
+                title: a.title,
+                body: a.body,
+              }, `New note: ${a.title}`)
+            ),
+          );
+
+          return server;
+        },
+        { onerror: (error) => console.error("MCP request failed", error) },
+      );
+      return await handler.fetch(req);
+    },
+  ),
+);

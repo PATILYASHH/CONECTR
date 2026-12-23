@@ -1,0 +1,402 @@
+// Pure helpers for the `mcp` function: the snapshot shapes XPENC and PLANR
+// hand CONECTR, and the filtering, totals and wording the tools answer with.
+// No I/O here, so lib_test.ts covers it without a server.
+//
+// Snapshot formats: docs/superpowers/specs/2026-12-23-ai-mcp-design.md.
+
+export type App = "xpenc" | "planr";
+
+// ── XPENC ──────────────────────────────────────────────────────────────────
+
+export interface XAccount {
+  id: number;
+  name: string;
+  type: string;
+  balance: number; // minor units
+  currency?: string | null;
+}
+export interface XCategory {
+  id: number;
+  name: string;
+  kind: string;
+  parent?: number | null;
+}
+export interface XTransaction {
+  id: number;
+  date: string; // YYYY-MM-DD
+  type: "expense" | "income" | "transfer" | string;
+  amount: number; // minor units, positive
+  accountId: number;
+  toAccountId?: number | null;
+  categoryId?: number | null;
+  payee?: string | null;
+  note?: string | null;
+  tags?: string[];
+  currency?: string | null;
+}
+export interface XpencSnapshot {
+  format: "xpenc-ai";
+  version: 1;
+  updatedAt: number;
+  currency: string;
+  accounts: XAccount[];
+  categories: XCategory[];
+  transactions: XTransaction[];
+  budgets?: {
+    categoryId: number;
+    amount: number;
+    period: string;
+    spent: number;
+  }[];
+  autoRules?: {
+    id: number;
+    name: string;
+    kind: string;
+    amount: number;
+    frequency: string;
+    nextDue: string;
+    accountId: number;
+    toAccountId?: number | null;
+    active: boolean;
+  }[];
+  loans?: {
+    accountId: number;
+    name: string;
+    outstanding: number;
+    emi?: number | null;
+    ratePct?: number | null;
+    tenureMonths?: number | null;
+    startDate?: string | null;
+  }[];
+  goals?: {
+    accountId: number;
+    name: string;
+    saved: number;
+    target: number;
+    targetDate?: string | null;
+  }[];
+  people?: { id: number; name: string; balance: number; due?: string | null }[];
+  dues?: {
+    key: string;
+    kind: string;
+    title: string;
+    amount?: string;
+    direction: string;
+    due: string;
+  }[];
+}
+
+// ── PLANR ──────────────────────────────────────────────────────────────────
+
+export interface PReminder {
+  id: number;
+  title: string;
+  notes?: string | null;
+  dueAt?: number | null; // epoch ms
+  allDay?: boolean;
+  listId?: number | null;
+  completed: boolean;
+  repeat?: string | null;
+}
+export interface PlanrSnapshot {
+  format: "planr-ai";
+  version: 1;
+  updatedAt: number;
+  lists?: { id: number; name: string }[];
+  reminders: PReminder[];
+  notes?: { id: number; title: string; body: string; updatedAt: number }[];
+}
+
+/** A snapshot this version understands, or null. */
+export function asXpenc(data: unknown): XpencSnapshot | null {
+  const d = data as XpencSnapshot | null;
+  if (!d || d.format !== "xpenc-ai" || d.version !== 1) return null;
+  if (
+    !Array.isArray(d.accounts) || !Array.isArray(d.transactions) ||
+    !Array.isArray(d.categories)
+  ) return null;
+  return d;
+}
+
+export function asPlanr(data: unknown): PlanrSnapshot | null {
+  const d = data as PlanrSnapshot | null;
+  if (
+    !d || d.format !== "planr-ai" || d.version !== 1 ||
+    !Array.isArray(d.reminders)
+  ) return null;
+  return d;
+}
+
+// ── Money and dates ────────────────────────────────────────────────────────
+
+/** "₹1,250.50" from 125050 paise. Whole amounts drop the ".00". */
+export function money(minor: number, currency = "INR"): string {
+  const value = minor / 100;
+  try {
+    return new Intl.NumberFormat(currency === "INR" ? "en-IN" : "en-US", {
+      style: "currency",
+      currency,
+      minimumFractionDigits: Number.isInteger(value) ? 0 : 2,
+      maximumFractionDigits: 2,
+    }).format(value);
+  } catch {
+    return `${currency} ${value.toFixed(2)}`;
+  }
+}
+
+/** "3 hours ago", "2 days ago" — how old a snapshot is. */
+export function age(thenMs: number, nowMs: number): string {
+  const mins = Math.max(0, Math.floor((nowMs - thenMs) / 60000));
+  if (mins < 1) return "just now";
+  if (mins < 60) return `${mins} min ago`;
+  const hours = Math.round(mins / 60);
+  if (hours < 48) return `${hours} hour${hours === 1 ? "" : "s"} ago`;
+  return `${Math.round(hours / 24)} days ago`;
+}
+
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+export function isDay(s: string): boolean {
+  if (!DAY.test(s)) return false;
+  const d = new Date(`${s}T00:00:00Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === s;
+}
+
+// ── Transactions ───────────────────────────────────────────────────────────
+
+export interface TxFilter {
+  from?: string;
+  to?: string;
+  type?: string;
+  accountId?: number;
+  categoryId?: number;
+  search?: string;
+  minAmount?: number;
+  maxAmount?: number;
+}
+
+export function filterTransactions(
+  s: XpencSnapshot,
+  f: TxFilter,
+): XTransaction[] {
+  const cats = new Map(s.categories.map((c) => [c.id, c]));
+  // A parent category also matches its sub-categories.
+  const inCategory = (id: number | null | undefined): boolean => {
+    let c = id == null ? undefined : cats.get(id);
+    for (let hops = 0; c && hops < 5; hops++) {
+      if (c.id === f.categoryId) return true;
+      c = c.parent == null ? undefined : cats.get(c.parent);
+    }
+    return false;
+  };
+  const q = f.search?.trim().toLowerCase();
+  return s.transactions.filter((t) => {
+    if (f.from && t.date < f.from) return false;
+    if (f.to && t.date > f.to) return false;
+    if (f.type && t.type !== f.type) return false;
+    if (
+      f.accountId != null && t.accountId !== f.accountId &&
+      t.toAccountId !== f.accountId
+    ) return false;
+    if (f.categoryId != null && !inCategory(t.categoryId)) return false;
+    if (f.minAmount != null && t.amount < f.minAmount) return false;
+    if (f.maxAmount != null && t.amount > f.maxAmount) return false;
+    if (q) {
+      const cat = t.categoryId == null
+        ? ""
+        : cats.get(t.categoryId)?.name ?? "";
+      const hay = [t.payee, t.note, cat, ...(t.tags ?? [])].join(" ")
+        .toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+}
+
+/** A transaction as the AI reads it: names instead of ids, money as text. */
+export function describeTransaction(s: XpencSnapshot, t: XTransaction) {
+  const acc = new Map(s.accounts.map((a) => [a.id, a.name]));
+  const cat = new Map(s.categories.map((c) => [c.id, c.name]));
+  const currency = t.currency ?? s.currency;
+  return {
+    id: t.id,
+    date: t.date,
+    type: t.type,
+    amount: money(t.amount, currency),
+    amountMinor: t.amount,
+    account: acc.get(t.accountId) ?? `#${t.accountId}`,
+    ...(t.toAccountId != null
+      ? { toAccount: acc.get(t.toAccountId) ?? `#${t.toAccountId}` }
+      : {}),
+    ...(t.categoryId != null
+      ? { category: cat.get(t.categoryId) ?? `#${t.categoryId}` }
+      : {}),
+    ...(t.payee ? { payee: t.payee } : {}),
+    ...(t.note ? { note: t.note } : {}),
+    ...(t.tags?.length ? { tags: t.tags } : {}),
+  };
+}
+
+export type GroupBy = "category" | "month" | "account" | "payee" | "day";
+
+/** Totals over [txs], largest first. Transfers never count as spending. */
+export function totals(s: XpencSnapshot, txs: XTransaction[], by: GroupBy) {
+  const acc = new Map(s.accounts.map((a) => [a.id, a.name]));
+  const cat = new Map(s.categories.map((c) => [c.id, c.name]));
+  const groups = new Map<string, { total: number; count: number }>();
+  for (const t of txs) {
+    if (t.type === "transfer") continue;
+    const key = by === "category"
+      ? (t.categoryId == null
+        ? "Uncategorised"
+        : cat.get(t.categoryId) ?? `#${t.categoryId}`)
+      : by === "month"
+      ? t.date.slice(0, 7)
+      : by === "day"
+      ? t.date
+      : by === "account"
+      ? acc.get(t.accountId) ?? `#${t.accountId}`
+      : (t.payee?.trim() || "No payee");
+    const g = groups.get(key) ?? { total: 0, count: 0 };
+    g.total += t.amount;
+    g.count++;
+    groups.set(key, g);
+  }
+  const rows = [...groups.entries()].map(([name, g]) => ({
+    name,
+    totalMinor: g.total,
+    count: g.count,
+  }));
+  // Months and days read best in order; everything else biggest first.
+  rows.sort((
+    a,
+    b,
+  ) => (by === "month" || by === "day"
+    ? a.name.localeCompare(b.name)
+    : b.totalMinor - a.totalMinor)
+  );
+  const grand = rows.reduce((n, r) => n + r.totalMinor, 0);
+  return {
+    total: money(grand, s.currency),
+    totalMinor: grand,
+    groups: rows.map((r) => ({
+      name: r.name,
+      total: money(r.totalMinor, s.currency),
+      totalMinor: r.totalMinor,
+      count: r.count,
+      share: grand ? `${Math.round((r.totalMinor / grand) * 100)}%` : "0%",
+    })),
+  };
+}
+
+// ── PLANR ──────────────────────────────────────────────────────────────────
+
+export interface ReminderFilter {
+  status?: "open" | "done" | "all";
+  fromMs?: number;
+  toMs?: number;
+  search?: string;
+  listId?: number;
+}
+
+export function filterReminders(
+  s: PlanrSnapshot,
+  f: ReminderFilter,
+): PReminder[] {
+  const q = f.search?.trim().toLowerCase();
+  const status = f.status ?? "open";
+  return s.reminders
+    .filter((r) => {
+      if (status === "open" && r.completed) return false;
+      if (status === "done" && !r.completed) return false;
+      if (f.listId != null && r.listId !== f.listId) return false;
+      if (f.fromMs != null && (r.dueAt == null || r.dueAt < f.fromMs)) {
+        return false;
+      }
+      if (f.toMs != null && (r.dueAt == null || r.dueAt > f.toMs)) return false;
+      if (q && !`${r.title} ${r.notes ?? ""}`.toLowerCase().includes(q)) {
+        return false;
+      }
+      return true;
+    })
+    // Dated ones first, soonest first; undated after.
+    .sort((a, b) => (a.dueAt ?? Infinity) - (b.dueAt ?? Infinity));
+}
+
+// ── Requests ───────────────────────────────────────────────────────────────
+
+const SHORT = new Intl.DateTimeFormat("en-IN", {
+  day: "numeric",
+  month: "short",
+  timeZone: "UTC",
+});
+
+/** "20 Dec" for a YYYY-MM-DD day. */
+export function shortDay(day: string): string {
+  return SHORT.format(new Date(`${day}T00:00:00Z`));
+}
+
+/** The line the phone shows for a proposed XPENC transaction. */
+export function transactionSummary(
+  s: XpencSnapshot,
+  p: {
+    type: string;
+    amount: number;
+    date: string;
+    accountId: number;
+    toAccountId?: number;
+    categoryId?: number;
+    payee?: string;
+  },
+): string {
+  const acc = new Map(s.accounts.map((a) => [a.id, a.name]));
+  const cat = new Map(s.categories.map((c) => [c.id, c.name]));
+  const amount = money(p.amount, s.currency);
+  const from = acc.get(p.accountId) ?? `account #${p.accountId}`;
+  if (p.type === "transfer") {
+    return `Transfer ${amount} from ${from} to ${
+      acc.get(p.toAccountId!) ?? `account #${p.toAccountId}`
+    } on ${shortDay(p.date)}`;
+  }
+  const at = p.payee ? ` at ${p.payee}` : "";
+  const into = p.categoryId != null
+    ? ` → ${cat.get(p.categoryId) ?? `#${p.categoryId}`}`
+    : "";
+  return `Add ${p.type} ${amount}${at} on ${shortDay(p.date)}, ${from}${into}`;
+}
+
+/** Checks a proposed transaction against the snapshot; the reason, or null. */
+export function checkTransaction(
+  s: XpencSnapshot,
+  p: {
+    type: string;
+    amount: number;
+    date: string;
+    accountId: number;
+    toAccountId?: number;
+    categoryId?: number;
+  },
+): string | null {
+  const accounts = new Set(s.accounts.map((a) => a.id));
+  if (!isDay(p.date)) return `date must be YYYY-MM-DD, got "${p.date}"`;
+  if (!accounts.has(p.accountId)) {
+    return `no account with id ${p.accountId} — call xpenc_accounts for the ids`;
+  }
+  if (p.type === "transfer") {
+    if (p.toAccountId == null) return "a transfer needs toAccountId";
+    if (!accounts.has(p.toAccountId)) {
+      return `no account with id ${p.toAccountId}`;
+    }
+    if (p.toAccountId === p.accountId) {
+      return "a transfer needs two different accounts";
+    }
+  } else if (p.categoryId != null) {
+    const c = s.categories.find((c) => c.id === p.categoryId);
+    if (!c) {
+      return `no category with id ${p.categoryId} — call xpenc_accounts for the categories`;
+    }
+    if (c.kind !== p.type) {
+      return `category "${c.name}" is for ${c.kind}, not ${p.type}`;
+    }
+  }
+  return null;
+}

@@ -1,0 +1,262 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Connect an AI app — CONECTR</title>
+  <meta name="description" content="Let an AI app like Claude or ChatGPT read what XPENC and PLANR share through CONECTR, and suggest changes you approve on your phone.">
+  <meta name="robots" content="noindex">
+  <meta name="theme-color" content="#f2f2f2" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
+  <link rel="icon" type="image/png" href="/assets/icon-192.png">
+  <link rel="stylesheet" href="/styles.css">
+  <style>
+    body { background: var(--page); }
+    .consent { max-width: 520px; margin: 0 auto; padding: 48px 16px 64px; }
+    .consent .card { padding: 28px; }
+    .consent h1 { font-size: 28px; line-height: 1.2; margin: 8px 0 12px; }
+    .consent h2 { font-size: 18px; margin: 0 0 8px; }
+    .consent p { margin: 0 0 12px; }
+    .stack { display: grid; gap: 12px; margin-top: 20px; }
+    .row { display: flex; gap: 12px; flex-wrap: wrap; }
+    .row .btn { flex: 1 1 140px; }
+    .who { display: flex; align-items: center; gap: 14px; margin-bottom: 8px; }
+    .who img { width: 48px; height: 48px; border-radius: 12px; background: var(--raised); object-fit: cover; }
+    .list { margin: 12px 0 0; padding-left: 20px; color: var(--muted); }
+    .list li { margin: 6px 0; }
+    .field { width: 100%; min-height: 48px; border-radius: 14px; border: 1px solid var(--line);
+      background: var(--paper); color: var(--ink); padding: 0 14px; font: inherit; font-size: 16px; }
+    .msg { margin-top: 16px; padding: 12px 14px; border-radius: 14px; background: var(--raised); font-size: 15px; }
+    .msg.error { border: 1px solid #c0392b; }
+    .grant { display: flex; align-items: center; justify-content: space-between; gap: 12px;
+      padding: 12px 0; border-top: 1px solid var(--line); }
+    .grant:first-child { border-top: 0; }
+    .hidden { display: none !important; }
+    .muted { color: var(--muted); }
+  </style>
+</head>
+<body>
+<main class="consent">
+  <a href="/" class="eyebrow">CONECTR</a>
+  <h1 id="title">Connect an AI app</h1>
+
+  <!-- Signed out -->
+  <section id="signin" class="card hidden">
+    <h2>Sign in to CONECTR</h2>
+    <p class="muted">Use the same account as the CONECTR app on your phone.</p>
+    <div class="stack">
+      <button class="btn btn-primary" data-provider="google">Continue with Google</button>
+      <button class="btn btn-ghost" data-provider="github" style="border:1px solid var(--line)">Continue with GitHub</button>
+      <form id="email-form" class="stack" style="margin-top:8px">
+        <input id="email" class="field" type="email" autocomplete="email" placeholder="Or your email" required>
+        <button class="btn btn-ghost" style="border:1px solid var(--line)">Email me a code</button>
+      </form>
+      <form id="code-form" class="stack hidden">
+        <input id="code" class="field" inputmode="numeric" autocomplete="one-time-code" placeholder="6-digit code" required>
+        <button class="btn btn-primary">Sign in</button>
+      </form>
+    </div>
+  </section>
+
+  <!-- Approve an AI app -->
+  <section id="approve" class="card hidden">
+    <div class="who">
+      <img id="client-logo" alt="" class="hidden">
+      <div>
+        <h2 id="client-name">An AI app</h2>
+        <div class="muted" id="client-site"></div>
+      </div>
+    </div>
+    <p>wants to connect to your CONECTR account (<span id="me"></span>). It will be able to:</p>
+    <ul class="list">
+      <li>Read what XPENC and PLANR share with AI — only if you turned on <b>Share with AI through CONECTR</b> in those apps.</li>
+      <li>Suggest changes, like a transaction or a reminder. <b>Nothing changes until you accept it on your phone.</b></li>
+    </ul>
+    <p class="fine">It can't see your backups, your friends or anything else in CONECTR. Remove it any time on this page.</p>
+    <div class="row" style="margin-top:20px">
+      <button id="deny" class="btn btn-ghost" style="border:1px solid var(--line)">Deny</button>
+      <button id="allow" class="btn btn-primary">Allow</button>
+    </div>
+    <p class="fine"><a href="#" id="switch">Not you? Use another account</a></p>
+  </section>
+
+  <!-- Connected AI apps (no request in progress) -->
+  <section id="grants" class="card hidden">
+    <h2>Connected AI apps</h2>
+    <p class="muted">Signed in as <span id="me2"></span>.</p>
+    <div id="grant-list"></div>
+    <p class="fine">To connect one, add <code>https://aijbbkgasgowyruobuzk.supabase.co/functions/v1/mcp</code> as a custom connector (MCP server) in Claude, ChatGPT or another AI app.</p>
+    <p class="fine"><a href="#" id="signout">Sign out</a></p>
+  </section>
+
+  <div id="msg" class="msg hidden" role="status"></div>
+</main>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/dist/umd/supabase.js"></script>
+<script>
+(function () {
+  // Public on purpose: the project URL and its publishable key are in the app too.
+  var SUPABASE_URL = 'https://aijbbkgasgowyruobuzk.supabase.co'
+  var PUBLISHABLE_KEY = 'sb_publishable_JynrqLD_iTTp1Si7ocTCpg_A5q5ae1P'
+  var sb = supabase.createClient(SUPABASE_URL, PUBLISHABLE_KEY, {
+    auth: { flowType: 'pkce', detectSessionInUrl: true, persistSession: true },
+  })
+
+  var params = new URLSearchParams(location.search)
+  var authId = params.get('authorization_id')
+  // Where Google / GitHub send the browser back: this page, same request.
+  var back = location.origin + location.pathname + (authId ? '?authorization_id=' + encodeURIComponent(authId) : '')
+
+  function $(id) { return document.getElementById(id) }
+  function show(id) {
+    ['signin', 'approve', 'grants'].forEach(function (s) { $(s).classList.toggle('hidden', s !== id) })
+  }
+  function say(text, isError) {
+    var m = $('msg')
+    m.textContent = text
+    m.classList.toggle('error', !!isError)
+    m.classList.toggle('hidden', !text)
+  }
+  function busy(on) {
+    document.querySelectorAll('button').forEach(function (b) { b.disabled = on })
+  }
+
+  async function start() {
+    say('')
+    var res = await sb.auth.getSession()
+    var session = res.data.session
+    if (!session) {
+      $('title').textContent = authId ? 'Connect an AI app' : 'Your connected AI apps'
+      show('signin')
+      return
+    }
+    var email = (session.user && session.user.email) || 'your account'
+    if (authId) return consent(email)
+    return grants(email)
+  }
+
+  async function consent(email) {
+    var r = await sb.auth.oauth.getAuthorizationDetails(authId)
+    if (r.error) {
+      show(null)
+      return say('This request has expired or was already used. Start connecting again from the AI app. (' + r.error.message + ')', true)
+    }
+    if (r.data.redirect_url && !r.data.authorization_id) {
+      // Already approved earlier: straight back to the AI app.
+      say('Already connected — taking you back…')
+      location.assign(r.data.redirect_url)
+      return
+    }
+    var c = r.data.client || {}
+    $('client-name').textContent = c.name || 'An AI app'
+    try {
+      $('client-site').textContent = new URL(r.data.redirect_uri).host
+    } catch (e) {
+      $('client-site').textContent = r.data.redirect_uri || ''
+    }
+    if (c.logo_uri && /^https:\/\//.test(c.logo_uri)) {
+      $('client-logo').src = c.logo_uri
+      $('client-logo').classList.remove('hidden')
+    }
+    $('me').textContent = email
+    $('title').textContent = 'Connect ' + (c.name || 'an AI app') + '?'
+    show('approve')
+  }
+
+  async function decide(approve) {
+    busy(true)
+    var fn = approve ? sb.auth.oauth.approveAuthorization : sb.auth.oauth.denyAuthorization
+    var r = await fn.call(sb.auth.oauth, authId, { skipBrowserRedirect: true })
+    if (r.error) {
+      busy(false)
+      return say(r.error.message, true)
+    }
+    say(approve ? 'Connected. Taking you back…' : 'Denied. Taking you back…')
+    location.assign(r.data.redirect_url)
+  }
+
+  async function grants(email) {
+    $('me2').textContent = email
+    $('title').textContent = 'Your connected AI apps'
+    show('grants')
+    var list = $('grant-list')
+    list.textContent = 'Loading…'
+    var r = await sb.auth.oauth.listGrants()
+    list.textContent = ''
+    if (r.error) return say(r.error.message, true)
+    if (!r.data.length) {
+      list.innerHTML = '<p class="muted">No AI apps are connected.</p>'
+      return
+    }
+    r.data.forEach(function (g) {
+      var row = document.createElement('div')
+      row.className = 'grant'
+      var name = document.createElement('div')
+      name.textContent = (g.client && g.client.name) || 'AI app'
+      var since = document.createElement('div')
+      since.className = 'muted'
+      since.style.fontSize = '14px'
+      since.textContent = 'since ' + new Date(g.granted_at).toLocaleDateString()
+      name.appendChild(since)
+      var btn = document.createElement('button')
+      btn.className = 'btn btn-small btn-ghost'
+      btn.style.border = '1px solid var(--line)'
+      btn.textContent = 'Remove'
+      btn.onclick = async function () {
+        btn.disabled = true
+        var x = await sb.auth.oauth.revokeGrant({ clientId: g.client.id })
+        if (x.error) { btn.disabled = false; return say(x.error.message, true) }
+        row.remove()
+        say('Removed. That app can no longer reach your account.')
+      }
+      row.appendChild(name)
+      row.appendChild(btn)
+      list.appendChild(row)
+    })
+  }
+
+  document.querySelectorAll('[data-provider]').forEach(function (b) {
+    b.onclick = async function () {
+      busy(true)
+      var r = await sb.auth.signInWithOAuth({ provider: b.dataset.provider, options: { redirectTo: back } })
+      if (r.error) { busy(false); say(r.error.message, true) }
+    }
+  })
+
+  var email = ''
+  $('email-form').onsubmit = async function (e) {
+    e.preventDefault()
+    email = $('email').value.trim()
+    busy(true)
+    // Only existing CONECTR accounts: an AI app connects to the account the phone uses.
+    var r = await sb.auth.signInWithOtp({ email: email, options: { shouldCreateUser: false } })
+    busy(false)
+    if (r.error) return say(r.error.message, true)
+    $('email-form').classList.add('hidden')
+    $('code-form').classList.remove('hidden')
+    say('We sent a code to ' + email + '.')
+  }
+  $('code-form').onsubmit = async function (e) {
+    e.preventDefault()
+    busy(true)
+    var r = await sb.auth.verifyOtp({ email: email, token: $('code').value.trim(), type: 'email' })
+    busy(false)
+    if (r.error) return say(r.error.message, true)
+    start()
+  }
+
+  $('allow').onclick = function () { decide(true) }
+  $('deny').onclick = function () { decide(false) }
+  $('switch').onclick = $('signout').onclick = async function (e) {
+    e.preventDefault()
+    await sb.auth.signOut()
+    start()
+  }
+
+  // A Google / GitHub return lands here with ?code=…; supabase-js swaps it
+  // for a session before getSession() answers.
+  start().catch(function (e) { say('Something went wrong: ' + e.message, true) })
+})()
+</script>
+</body>
+</html>
