@@ -15,6 +15,7 @@ import '../../core/providers.dart';
 import '../../core/theme/theme_mode.dart';
 import '../../core/widgets/section.dart';
 import '../../core/widgets/user_avatar.dart';
+import '../ai/ai_connect_screen.dart';
 import '../destinations/choose_destination_screen.dart';
 import '../destinations/exocloud_key_screen.dart';
 import 'auto_sync_labels.dart';
@@ -171,6 +172,22 @@ class SettingsScreen extends ConsumerWidget {
                           trailing: const Icon(Icons.chevron_right),
                           onTap: () => _changeFolder(ref, app),
                         ),
+                  ],
+                ),
+                Section(
+                  title: 'AI apps',
+                  children: [
+                    ListTile(
+                      leading: const Icon(Icons.auto_awesome_outlined),
+                      title: const Text('Connect to Claude, ChatGPT & more'),
+                      subtitle: const Text('MCP server address and setup'),
+                      trailing: const Icon(Icons.chevron_right),
+                      onTap: () => Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => const AiConnectScreen(),
+                        ),
+                      ),
+                    ),
                   ],
                 ),
                 Section(

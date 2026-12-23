@@ -6,6 +6,7 @@ import '../../core/apps/app_catalog.dart';
 import '../../core/apps/sync_app.dart';
 import '../../core/config/links.dart';
 import '../../core/widgets/section.dart';
+import '../ai/ai_connect_screen.dart';
 import '../sync/backup_gate.dart';
 import 'xpenc_status.dart';
 
@@ -60,6 +61,25 @@ class ConnectionsScreen extends ConsumerWidget {
                   children: [
                     for (final app in AppCatalog.available)
                       _AvailableTile(app: app),
+                  ],
+                ),
+                Section(
+                  title: 'AI apps',
+                  children: [
+                    ListTile(
+                      leading: const Icon(Icons.auto_awesome_outlined),
+                      title: const Text('Connect Claude, ChatGPT & more'),
+                      subtitle: const Text(
+                        'Let AI apps read what XPENC and PLANR share, and '
+                        'suggest entries you approve',
+                      ),
+                      trailing: const Icon(Icons.chevron_right),
+                      onTap: () => Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => const AiConnectScreen(),
+                        ),
+                      ),
+                    ),
                   ],
                 ),
                 if (AppCatalog.comingSoon.isNotEmpty)
