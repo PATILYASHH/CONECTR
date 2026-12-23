@@ -55,9 +55,7 @@ object AiHandoff {
     fun call(context: Context, app: String, method: String, arg: String?, extras: android.os.Bundle?): android.os.Bundle? =
         when (method) {
             "aiSnapshot" -> android.os.Bundle().apply { putBoolean("ok", storeSnapshot(context, app, arg)) }
-            "aiRequests" -> android.os.Bundle().apply {
-                putString("json", File(dir(context, app), "requests.json").takeIf { it.exists() }?.readText())
-            }
+            "aiRequests" -> android.os.Bundle().apply { putString("json", waitingRequests(context, app)) }
             "aiAnswer" -> android.os.Bundle().apply {
                 putBoolean("ok", queueAnswer(context, app, arg, extras?.getString("status"), extras?.getString("result")))
             }
@@ -67,6 +65,33 @@ object AiHandoff {
             }
             else -> null
         }
+
+    /**
+     * `requests.json` without the suggestions the user already answered but
+     * that haven't reached the server yet, so nothing is applied twice.
+     */
+    private fun waitingRequests(context: Context, app: String): String? {
+        val dir = dir(context, app)
+        val text = File(dir, "requests.json").takeIf { it.exists() }?.readText() ?: return null
+        val answered = File(dir, "answers").list()
+            ?.filter { it.endsWith(".json") }
+            // <millis>-<seq>-<uuid>.json; the uuid is the last 36 characters.
+            ?.map { it.removeSuffix(".json").takeLast(36) }
+            ?.toSet().orEmpty()
+        if (answered.isEmpty()) return text
+        return try {
+            val root = JSONObject(text)
+            val list = root.optJSONArray("requests") ?: return text
+            val kept = org.json.JSONArray()
+            for (i in 0 until list.length()) {
+                val r = list.optJSONObject(i) ?: continue
+                if (r.optString("id") !in answered) kept.put(r)
+            }
+            root.put("requests", kept).toString()
+        } catch (_: JSONException) {
+            null
+        }
+    }
 
     /**
      * Keeps [json] as the app's snapshot, or marks sharing off when it's
