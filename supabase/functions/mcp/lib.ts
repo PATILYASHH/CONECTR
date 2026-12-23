@@ -39,6 +39,9 @@ export interface XpencSnapshot {
   version: 1;
   updatedAt: number;
   currency: string;
+  /** False once the user turned "Suggest entries" off in XPENC. Missing
+   * from an XPENC that can't turn it off: allowed. */
+  canSuggest?: boolean;
   accounts: XAccount[];
   categories: XCategory[];
   transactions: XTransaction[];
@@ -116,6 +119,13 @@ export function asXpenc(data: unknown): XpencSnapshot | null {
     !Array.isArray(d.categories)
   ) return null;
   return d;
+}
+
+/** Why AI apps may not suggest anything to XPENC right now, or null. */
+export function suggestionsOff(s: XpencSnapshot): string | null {
+  return s.canSuggest === false
+    ? "The user turned suggestions off in XPENC, so nothing was queued. They can turn them on in XPENC: Settings → CONECTR → \"Suggest entries\". Don't try again until they say it's on."
+    : null;
 }
 
 export function asPlanr(data: unknown): PlanrSnapshot | null {

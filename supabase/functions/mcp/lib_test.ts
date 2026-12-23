@@ -10,6 +10,7 @@ import {
   isDay,
   money,
   type PlanrSnapshot,
+  suggestionsOff,
   totals,
   transactionSummary,
   type XpencSnapshot,
@@ -209,4 +210,13 @@ Deno.test("reminders: open by default, dated soonest first, undated last", () =>
   assertEquals(filterReminders(p, { status: "done" }).map((r) => r.id), [4]);
   assertEquals(filterReminders(p, { fromMs: 200 }).map((r) => r.id), [1]);
   assertEquals(filterReminders(p, { search: "some" }).map((r) => r.id), [2]);
+});
+
+Deno.test("suggestions: off only when XPENC says so", () => {
+  assertEquals(suggestionsOff(x), null);
+  assertEquals(suggestionsOff({ ...x, canSuggest: true }), null);
+  assertMatch(
+    suggestionsOff({ ...x, canSuggest: false }) ?? "",
+    /turned suggestions off/,
+  );
 });

@@ -51,6 +51,7 @@ stores it. Dates are `YYYY-MM-DD`, times epoch ms.
 
 ```json
 {"format": "xpenc-ai", "version": 1, "updatedAt": 0, "currency": "INR",
+ "canSuggest": true,
  "accounts":     [{"id": 1, "name": "HDFC", "type": "bank", "balance": 1250000, "currency": "INR"}],
  "categories":   [{"id": 3, "name": "Food", "kind": "expense", "parent": null}],
  "transactions": [{"id": 9, "date": "2026-12-20", "type": "expense", "amount": 45000,
@@ -69,6 +70,11 @@ stores it. Dates are `YYYY-MM-DD`, times epoch ms.
 
 Transactions: the last 400 days, at most 5,000 (newest first).
 Archived accounts and deleted rows are left out.
+
+`canSuggest`: `false` while "Suggest entries" is off in XPENC; the server
+then refuses `propose_xpenc_*`. Left out by older versions, which means on.
+With no snapshot at all, they're refused too: CONECTR doesn't fetch
+suggestions for an app that shares nothing.
 
 `planr-ai` v1:
 
