@@ -58,22 +58,24 @@ class AiSync {
     ];
     if (apps.isEmpty) return AiSyncOutcome.idle;
 
-    var token = await _tokens();
-    if (token is SignedOut) {
+    final first = await _tokens();
+    if (first is SignedOut) {
       for (final app in apps) {
         await _files.writeRequests(app, signedIn: false, now: _now());
       }
       return AiSyncOutcome.signedOut;
     }
-    if (token is! HaveToken) return AiSyncOutcome.unavailable;
+    if (first is! HaveToken) return AiSyncOutcome.unavailable;
+    HaveToken token = first;
     try {
       for (final app in apps) {
         try {
           await _app(token, app);
         } on SessionRefusedException {
           // Expired between asking and using it: one fresh token, once.
-          token = await _tokens();
-          if (token is! HaveToken) return AiSyncOutcome.unavailable;
+          final fresh = await _tokens();
+          if (fresh is! HaveToken) return AiSyncOutcome.unavailable;
+          token = fresh;
           await _app(token, app);
         }
       }
