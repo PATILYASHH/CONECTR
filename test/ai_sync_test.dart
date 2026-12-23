@@ -129,6 +129,35 @@ void main() {
     expect(api.calls, isEmpty);
   });
 
+  test('a stuck answer doesn\'t keep the waiting suggestions from the apps', () async {
+    snapshot('xpenc', 100);
+    snapshot('planr', 100);
+    file('xpenc/ai/answers/0001-a.json').writeAsStringSync(jsonEncode({'id': 'r1', 'status': 'rejected'}));
+    api.refuse['r1'] = SharedApiException(503, 'down');
+    api.waiting['planr'] = [
+      {'id': 'p1', 'action': 'add_note', 'payload': {'title': 'x'}, 'summary': 'New note: x', 'created_at': 't1'},
+    ];
+
+    final s = sync();
+    expect(await s.run(), AiSyncOutcome.unavailable);
+    expect(s.detail, contains('503'));
+    expect(api.calls, contains('pending xpenc'));
+    expect(api.calls, contains('pending planr'));
+    expect((requests('planr')['requests'] as List).single['id'], 'p1');
+    expect(Directory('${root.path}/xpenc/ai/answers').listSync(), hasLength(1));
+  });
+
+  test('every round leaves its result for the AI apps screen', () async {
+    snapshot('xpenc', 100);
+    await sync().run();
+    expect((await files.lastSync())?.result, 'Synced');
+
+    api.throwOnPending = true;
+    final s = sync();
+    expect(await s.run(), AiSyncOutcome.failed);
+    expect((await files.lastSync())?.result, startsWith('Sync failed: '));
+  });
+
   test('an expired token is swapped once', () async {
     snapshot('xpenc', 100);
     api.refuseSessionOnce = true;
@@ -142,6 +171,7 @@ class _FakeApi implements AiApi {
   final refuse = <String, SharedApiException>{};
   final waiting = <String, List<Map<String, dynamic>>>{};
   bool refuseSessionOnce = false;
+  bool throwOnPending = false;
 
   void _maybeRefuseSession() {
     if (refuseSessionOnce) {
@@ -169,6 +199,7 @@ class _FakeApi implements AiApi {
   @override
   Future<List<Map<String, dynamic>>> pending(String token, AiApp app) async {
     calls.add('pending ${app.name}');
+    if (throwOnPending) throw StateError('unexpected reply');
     return [...?waiting[app.name]];
   }
 }
