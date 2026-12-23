@@ -48,6 +48,8 @@ import org.json.JSONObject
  * - `call("sharedSync")`: start that sync — XPENC opening, say.
  * - Changes to any of it: `notifyChange(content://…/shared)`, watched by
  *   XPENC while it's open.
+ * - `call("aiSnapshot" | "aiRequests" | "aiAnswer" | "aiSync")`: CONECTR for
+ *   AI — XPENC's snapshot for AI apps and their suggestions ([AiHandoff]).
  * - `call("dues", json)`: XPENC's upcoming dues, kept in `xpenc/dues.json`
  *   for PLANR ([PlanrProvider]). A null [arg] means XPENC stopped sharing
  *   them, and the file goes.
@@ -59,14 +61,18 @@ import org.json.JSONObject
 class XpencProvider : ContentProvider() {
     /** Runs whenever Connector's process starts, the background job's too. */
     override fun onCreate(): Boolean {
-        context?.let { watch(it.applicationContext) }
+        context?.let {
+            watch(it.applicationContext)
+            AiHandoff.watch(it.applicationContext, "xpenc", AUTHORITY)
+        }
         return true
     }
 
     override fun call(method: String, arg: String?, extras: Bundle?): Bundle? {
         val context = context ?: return null
-        if (method !in METHODS) return null
+        if (method !in METHODS && method !in AiHandoff.METHODS) return null
         if (!callerIsXpenc(context)) throw SecurityException("Only XPENC may read this.")
+        if (method in AiHandoff.METHODS) return AiHandoff.call(context, "xpenc", method, arg, extras)
         return when (method) {
             "friends" -> Bundle().apply { putString("json", newestFriends(context)) }
             "shared" -> Bundle().apply {

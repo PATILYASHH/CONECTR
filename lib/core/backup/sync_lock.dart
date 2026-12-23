@@ -28,6 +28,9 @@ class SyncLock {
   /// Friends' shared entries sync on their own, beside backups.
   static const sharedName = 'connector-shared-lock';
 
+  /// CONECTR for AI: snapshots up, suggestions down (`ai_sync.dart`).
+  static const aiName = 'connector-ai-lock';
+
   /// Held only while the background job refreshes the Supabase session —
   /// the app waits for it before reading that session (see
   /// `SessionTokens`).

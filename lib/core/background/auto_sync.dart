@@ -2,6 +2,8 @@ import 'dart:ui';
 
 import 'package:workmanager/workmanager.dart';
 
+import '../ai/ai_files.dart';
+import '../ai/ai_sync.dart';
 import '../apps/sync_app.dart';
 import '../backup/auto_sync_settings.dart';
 import '../backup/backup_folder_service.dart';
@@ -25,6 +27,12 @@ const _taskName = 'connector-auto-sync';
 const sharedSyncTask = 'connector-shared-sync';
 const _sharedPeriodicTask = 'connector-shared-periodic';
 
+/// CONECTR for AI: right away whenever XPENC or PLANR hands over a snapshot
+/// or an answer (`AiHandoff.kt` enqueues this name — keep them the same),
+/// and every 15 minutes while an app shares, for new suggestions.
+const aiSyncTask = 'connector-ai-sync';
+const _aiPeriodicTask = 'connector-ai-periodic';
+
 /// Entry point of the background isolate WorkManager starts. No Riverpod,
 /// no Supabase client — just the store, the backup destination, the folder,
 /// and Supabase's
@@ -35,6 +43,10 @@ void autoSyncDispatcher() {
     DartPluginRegistrant.ensureInitialized();
     if (task == sharedSyncTask || task == _sharedPeriodicTask) {
       await SharedSync(announce: AppNotifications.sharedEntry).run();
+      return true;
+    }
+    if (task == aiSyncTask || task == _aiPeriodicTask) {
+      await AiSync(announce: AppNotifications.aiSuggestion).run();
       return true;
     }
     final store = SecureStore();
@@ -181,5 +193,33 @@ class SharedSyncScheduler {
   static Future<void> cancel() async {
     await Workmanager().cancelByUniqueName(_sharedPeriodicTask);
     await Workmanager().cancelByUniqueName(sharedSyncTask);
+  }
+}
+
+/// Keeps the AI job in step: on while XPENC or PLANR shares with AI apps
+/// (or just stopped, so the server's copy still goes), off otherwise.
+class AiSyncScheduler {
+  /// From the app: one round now, then the periodic job if it's needed.
+  static Future<void> start({AiFiles? files}) async {
+    final f = files ?? AiFiles();
+    var active = false;
+    for (final app in AiApp.values) {
+      if (await f.inUse(app)) active = true;
+    }
+    if (!active) {
+      await Workmanager().cancelByUniqueName(_aiPeriodicTask);
+      return;
+    }
+    await Workmanager().registerPeriodicTask(
+      _aiPeriodicTask,
+      _aiPeriodicTask,
+      frequency: const Duration(minutes: 15),
+      constraints: Constraints(networkType: NetworkType.connected),
+      existingWorkPolicy: ExistingPeriodicWorkPolicy.update,
+    );
+    await AiSync(
+      files: f,
+      announce: AppNotifications.aiSuggestion,
+    ).run(wait: const Duration(seconds: 10));
   }
 }

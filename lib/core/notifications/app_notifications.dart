@@ -1,6 +1,7 @@
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:intl/intl.dart';
 
+import '../ai/ai_files.dart';
 import '../apps/sync_app.dart';
 import '../backup/backup_meta.dart';
 import '../shared/shared_entry.dart';
@@ -18,6 +19,9 @@ class AppNotifications {
   /// Tapping a friend's entry opens XPENC, where it's answered.
   static const openXpencPayload = 'open-xpenc';
 
+  /// Tapping an AI suggestion for PLANR opens PLANR.
+  static const openPlanrPayload = 'open-planr';
+
   static Future<void> _init({
     void Function(NotificationResponse)? onTap,
   }) async {
@@ -33,16 +37,19 @@ class AppNotifications {
 
   /// In the app's `main`: taps on [openXpencPayload] notifications run
   /// [openXpenc] — whether the tap started the app or found it running.
-  static Future<void> initForApp({required void Function() openXpenc}) async {
-    await _init(
-      onTap: (response) {
-        if (response.payload == openXpencPayload) openXpenc();
-      },
-    );
+  static Future<void> initForApp({
+    required void Function() openXpenc,
+    required void Function() openPlanr,
+  }) async {
+    void open(String? payload) {
+      if (payload == openXpencPayload) openXpenc();
+      if (payload == openPlanrPayload) openPlanr();
+    }
+
+    await _init(onTap: (response) => open(response.payload));
     final launch = await _plugin.getNotificationAppLaunchDetails();
-    if ((launch?.didNotificationLaunchApp ?? false) &&
-        launch?.notificationResponse?.payload == openXpencPayload) {
-      openXpenc();
+    if (launch?.didNotificationLaunchApp ?? false) {
+      open(launch?.notificationResponse?.payload);
     }
   }
 
@@ -112,6 +119,21 @@ class AppNotifications {
       payload: openXpencPayload,
     );
   }
+
+  /// An AI app suggested a change; it waits for the user in that app.
+  static Future<void> aiSuggestion(AiApp app, String id, String summary) =>
+      _show(
+        // One per suggestion.
+        200000 + id.hashCode.abs() % 100000,
+        'AI suggestion for ${app.label}',
+        '$summary. Open ${app.label} to accept or reject it — nothing '
+            'changes until you do.',
+        channel: 'ai',
+        channelName: 'AI suggestions',
+        channelDescription:
+            'Changes an AI app like Claude suggests for XPENC or PLANR',
+        payload: app == AiApp.xpenc ? openXpencPayload : openPlanrPayload,
+      );
 
   static String _money(int minor, String currency) {
     try {

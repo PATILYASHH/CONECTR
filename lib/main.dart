@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'app.dart';
+import 'core/apps/sync_app.dart';
 import 'core/background/auto_sync.dart';
 import 'core/backup/sync_state_signal.dart';
 import 'core/notifications/app_notifications.dart';
@@ -38,6 +39,7 @@ Future<void> main() async {
   SessionTokens.host();
   await AppNotifications.initForApp(
     openXpenc: () => XpencLauncher.open().ignore(),
+    openPlanr: () => AppLauncher.open(SyncApp.planr.packageName).ignore(),
   );
 
   final themeMode = await loadThemeMode();
@@ -59,6 +61,8 @@ Future<void> main() async {
   runApp(
     UncontrolledProviderScope(container: container, child: const ConectrApp()),
   );
+  // CONECTR for AI: XPENC's and PLANR's snapshots up, suggestions down.
+  AiSyncScheduler.start().ignore();
 }
 
 /// Fails loudly instead of silently pointing at a broken backend — same
