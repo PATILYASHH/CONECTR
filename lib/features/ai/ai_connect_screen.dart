@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -32,6 +34,12 @@ final aiAppStatesProvider = FutureProvider.autoDispose<Map<AiApp, AiAppState>>((
   };
 });
 
+/// How the last sync for AI ended — this screen's or the background's.
+final aiLastSyncProvider =
+    FutureProvider.autoDispose<({String result, int at})?>(
+      (ref) => AiFiles().lastSync(),
+    );
+
 /// "AI apps": how to connect Claude, ChatGPT and other AI apps to CONECTR's
 /// MCP server, what XPENC and PLANR share with them, and who has access.
 class AiConnectScreen extends ConsumerStatefulWidget {
@@ -53,21 +61,27 @@ class _AiConnectScreenState extends ConsumerState<AiConnectScreen> {
 
   Future<void> _syncNow() async {
     setState(() => _syncing = true);
-    final outcome = await AiSync(announce: AppNotifications.aiSuggestion).run();
+    final sync = AiSync(announce: AppNotifications.aiSuggestion);
+    String message;
+    try {
+      final outcome = await sync.run().timeout(const Duration(minutes: 2));
+      message = outcome == AiSyncOutcome.signedOut
+          ? 'Sign in to CONECTR first'
+          : AiSync.describe(outcome, sync.detail);
+    } on TimeoutException {
+      message = 'Sync is taking too long. It carries on in the background.';
+    } catch (e) {
+      // Always an answer: a sync that throws must not leave the button
+      // spinning with nothing said.
+      message = 'Sync failed: $e';
+    }
     if (!mounted) return;
     setState(() => _syncing = false);
-    ref.invalidate(aiAppStatesProvider);
+    ref
+      ..invalidate(aiAppStatesProvider)
+      ..invalidate(aiLastSyncProvider);
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(switch (outcome) {
-          AiSyncOutcome.synced => 'Synced',
-          AiSyncOutcome.idle =>
-            'Nothing to sync yet: turn on sharing in XPENC or PLANR first',
-          AiSyncOutcome.signedOut => 'Sign in to CONECTR first',
-          AiSyncOutcome.busy => 'Already syncing',
-          AiSyncOutcome.unavailable => "Couldn't reach CONECTR's server",
-        }),
-      ),
+      SnackBar(content: Text(message), duration: const Duration(seconds: 6)),
     );
   }
 
@@ -212,9 +226,12 @@ class _AiConnectScreenState extends ConsumerState<AiConnectScreen> {
                     ListTile(
                       leading: const Icon(Icons.sync),
                       title: const Text('Sync now'),
-                      subtitle: const Text(
-                        'CONECTR also syncs by itself every 15 minutes',
-                      ),
+                      subtitle: Text(switch (ref.watch(aiLastSyncProvider).value) {
+                        null => 'CONECTR also syncs by itself every 15 minutes',
+                        final last =>
+                          'Last: ${last.result} · ${_AppTile._ago(last.at)}\n'
+                              'CONECTR also syncs by itself every 15 minutes',
+                      }),
                       trailing: _syncing
                           ? const SizedBox.square(
                               dimension: 20,

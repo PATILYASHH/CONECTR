@@ -149,6 +149,35 @@ class AiFiles {
     }
   }
 
+  /// How the last round of CONECTR for AI ended, in words, and when (ms):
+  /// shown on the AI apps screen, so a sync that keeps failing says why.
+  Future<void> setLastSync(String result, DateTime at) async {
+    final root = await _root();
+    final file = File('${root.path}/ai_last_sync.json');
+    final temp = File('${file.path}.tmp');
+    await temp.writeAsString(
+      jsonEncode({'result': result, 'at': at.millisecondsSinceEpoch}),
+      flush: true,
+    );
+    await temp.rename(file.path);
+  }
+
+  Future<({String result, int at})?> lastSync() async {
+    final file = File('${(await _root()).path}/ai_last_sync.json');
+    if (!file.existsSync()) return null;
+    try {
+      final j = jsonDecode(await file.readAsString());
+      if (j is Map && j['result'] is String && j['at'] is int) {
+        return (result: j['result'] as String, at: j['at'] as int);
+      }
+    } on FormatException {
+      // Unreadable: as if there were none.
+    } on FileSystemException {
+      // Gone meanwhile.
+    }
+    return null;
+  }
+
   /// What the app reads as its waiting suggestions.
   Future<void> writeRequests(
     AiApp app, {

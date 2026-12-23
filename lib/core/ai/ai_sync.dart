@@ -13,7 +13,7 @@ import 'ai_files.dart';
 typedef AnnounceSuggestion =
     Future<void> Function(AiApp app, String id, String summary);
 
-enum AiSyncOutcome { synced, unavailable, signedOut, busy, idle }
+enum AiSyncOutcome { synced, unavailable, signedOut, busy, idle, failed }
 
 /// One round of CONECTR for AI, for each app that shares (or stopped):
 ///
@@ -43,11 +43,46 @@ class AiSync {
   final AnnounceSuggestion? announce;
   final DateTime Function() _now;
 
+  /// Why the last [run] ended as it did, in words, when there's more to say
+  /// than its outcome: the server's refusal, the exception. Null otherwise.
+  String? detail;
+
   Future<AiSyncOutcome> run({Duration wait = Duration.zero}) async {
+    detail = null;
+    AiSyncOutcome outcome;
     try {
-      return await SyncLock.run(_run, lock: SyncLock.aiName, wait: wait);
+      outcome = await SyncLock.run(_run, lock: SyncLock.aiName, wait: wait);
     } on SyncBusyException {
       return AiSyncOutcome.busy;
+    } catch (e) {
+      // Anything unexpected ends the round with a reason, not silently: a
+      // round that throws never gets to tell XPENC and PLANR what waits.
+      detail = '$e';
+      outcome = AiSyncOutcome.failed;
+    }
+    if (outcome != AiSyncOutcome.idle) await _record(outcome);
+    return outcome;
+  }
+
+  /// What the AI apps screen shows as the last sync.
+  static String describe(AiSyncOutcome outcome, String? detail) {
+    final what = switch (outcome) {
+      AiSyncOutcome.synced => 'Synced',
+      AiSyncOutcome.idle =>
+        'Nothing to sync yet: turn on sharing in XPENC or PLANR first',
+      AiSyncOutcome.signedOut => 'Signed out of CONECTR',
+      AiSyncOutcome.busy => 'Already syncing',
+      AiSyncOutcome.unavailable => "Couldn't reach CONECTR's server",
+      AiSyncOutcome.failed => 'Sync failed',
+    };
+    return detail == null ? what : '$what: $detail';
+  }
+
+  Future<void> _record(AiSyncOutcome outcome) async {
+    try {
+      await _files.setLastSync(describe(outcome, detail), _now());
+    } catch (_) {
+      // Only a record; the sync itself is done.
     }
   }
 
@@ -65,36 +100,53 @@ class AiSync {
       }
       return AiSyncOutcome.signedOut;
     }
-    if (first is! HaveToken) return AiSyncOutcome.unavailable;
+    if (first is! HaveToken) {
+      detail = 'no sign-in token right now (offline?)';
+      return AiSyncOutcome.unavailable;
+    }
     HaveToken token = first;
     try {
+      SharedApiException? notYet;
       for (final app in apps) {
         try {
-          await _app(token, app);
+          final failed = await _app(token, app);
+          notYet ??= failed;
         } on SessionRefusedException {
           // Expired between asking and using it: one fresh token, once.
           final fresh = await _tokens();
-          if (fresh is! HaveToken) return AiSyncOutcome.unavailable;
+          if (fresh is! HaveToken) {
+            detail = 'no fresh sign-in token';
+            return AiSyncOutcome.unavailable;
+          }
           token = fresh;
-          await _app(token, app);
+          final failed = await _app(token, app);
+          notYet ??= failed;
         }
       }
+      if (notYet != null) throw notYet;
       return AiSyncOutcome.synced;
     } on SessionRefusedException {
+      detail = 'the server refused this sign-in';
       return AiSyncOutcome.unavailable;
     } on SocketException {
+      detail = 'no connection';
       return AiSyncOutcome.unavailable;
-    } on http.ClientException {
+    } on http.ClientException catch (e) {
+      detail = e.message;
       return AiSyncOutcome.unavailable;
     } on TimeoutException {
+      detail = 'the server took too long';
       return AiSyncOutcome.unavailable;
-    } on SharedApiException {
+    } on SharedApiException catch (e) {
       // Server not ready (migration not run) or down: next round.
+      detail = 'the server said ${e.statusCode} ${e.message}';
       return AiSyncOutcome.unavailable;
     }
   }
 
-  Future<void> _app(HaveToken token, AiApp app) async {
+  /// One app's round. Returns an answer the server couldn't take yet (it
+  /// stays queued), after the waiting suggestions reached the app.
+  Future<SharedApiException?> _app(HaveToken token, AiApp app) async {
     final t = token.accessToken;
 
     if (await _files.sharingOff(app)) {
@@ -109,12 +161,23 @@ class AiSync {
       }
     }
 
+    // An answer the server can't take yet stays queued, but doesn't stop
+    // this round: the waiting suggestions still reach the app below, and
+    // the failure is reported once they have.
+    SharedApiException? notYet;
     for (final a in await _files.answers(app)) {
       try {
         await _api.answer(t, a.id, a.status, a.result);
       } on SharedApiException catch (e) {
+        if (!e.permanent && !e.message.contains('not_pending')) {
+          notYet ??= e;
+          continue;
+        }
         // Already answered, or withdrawn by the AI app: nothing to send.
-        if (!e.permanent && !e.message.contains('not_pending')) rethrow;
+        // Anything else the server refuses for good is dropped too, but said.
+        if (!e.message.contains('not_pending')) {
+          detail ??= 'the server refused an answer (${e.statusCode} ${e.message})';
+        }
       }
       await _files.done(a.file);
     }
@@ -146,5 +209,6 @@ class AiSync {
     }
     // Remember only what still waits, so the list can't grow forever.
     await _files.setSeen(app, live);
+    return notYet;
   }
 }
