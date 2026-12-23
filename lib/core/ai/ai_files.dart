@@ -93,6 +93,20 @@ class AiFiles {
     await _writeJson(app, 'uploaded.json', {'updatedAt': updatedAt});
   }
 
+  /// Queues the user's answer to suggestion [id], as the provider does for
+  /// XPENC and PLANR: a Reject from the notification lands here.
+  Future<void> queueAnswer(AiApp app, String id, String status) async {
+    final dir = await _dir(app, 'answers');
+    final now = DateTime.now().millisecondsSinceEpoch.toString().padLeft(13, '0');
+    final seq = (_seq++ % 1000000).toString().padLeft(6, '0');
+    final name = '$now-$seq-$id.json';
+    final temp = File('${dir.path}/$name.tmp');
+    await temp.writeAsString(jsonEncode({'id': id, 'status': status}), flush: true);
+    await temp.rename('${dir.path}/$name');
+  }
+
+  static var _seq = 0;
+
   /// Oldest first. Unreadable ones are deleted: there's nothing to send.
   Future<List<QueuedAnswer>> answers(AiApp app) async {
     final dir = await _dir(app, 'answers');

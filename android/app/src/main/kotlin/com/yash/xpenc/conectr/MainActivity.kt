@@ -22,6 +22,44 @@ class MainActivity : FlutterActivity() {
                     else -> result.notImplemented()
                 }
             }
+        // Accept and Reject on an AI suggestion's notification (see
+        // ai_actions.dart): Accept opens XPENC or PLANR on that suggestion
+        // with a one-time token. Reject never opens anything (Dart answers it).
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "conectr/ai")
+            .setMethodCallHandler { call, result ->
+                val app = call.argument<String>("app")
+                val pkg = when (app) {
+                    "xpenc" -> "com.yash.xpenc"
+                    "planr" -> "com.exosynk.planr"
+                    else -> null
+                }
+                val id = call.argument<String>("id")
+                val launch = pkg?.let { packageManager.getLaunchIntentForPackage(it) }
+                when (call.method) {
+                    "open", "accept" -> {
+                        if (launch == null || app == null) {
+                            result.success(false)
+                            return@setMethodCallHandler
+                        }
+                        if (call.method == "accept" && id != null) {
+                            val token = AiHandoff.issueAcceptToken(applicationContext, app, id)
+                            if (token == null) {
+                                result.success(false)
+                                return@setMethodCallHandler
+                            }
+                            launch.putExtra(AiHandoff.EXTRA_ACCEPT, id).putExtra(AiHandoff.EXTRA_TOKEN, token)
+                        } else {
+                            launch.putExtra(AiHandoff.EXTRA_OPEN, true)
+                        }
+                        launch.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                        startActivity(launch)
+                        // Back to where the user was, not CONECTR.
+                        moveTaskToBack(true)
+                        result.success(true)
+                    }
+                    else -> result.notImplemented()
+                }
+            }
         // The friends list XPENC may read (see friends_cache.dart and
         // XpencProvider).
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "conectr/friends_cache")
