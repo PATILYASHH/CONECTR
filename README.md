@@ -62,6 +62,10 @@ in by itself             backup to XPENC
 
 ## Download
 
+**Android only.** CONECTR passes data between apps on the phone itself
+(Android content providers, shared with XPENC and PLANR), which iOS doesn't
+allow, so there's no iPhone version and none is planned.
+
 Get the APK from **[Releases](https://github.com/PATILYASHH/CONECTR/releases/latest)**:
 open the page on your phone, download `connector-<version>.apk` and open it.
 Every release ships `SHA256SUMS.txt` to verify the download.
