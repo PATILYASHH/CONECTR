@@ -47,6 +47,10 @@ To sign you in and connect you with friends, CONECTR uses
   the name and time of the file XPENC wrote, and a fingerprint (hash) used to
   tell whether two backups are identical. ExoCloud keeps your newest 10
   backups and deletes older ones automatically.
+  ExoMaps keeps its own backups in ExoCloud the same way, with the same key:
+  your saved places, saved routes, location alarms, trips and map settings,
+  encrypted on the phone. ExoMaps' My cloud data screen shows everything in
+  them and can delete all of ExoMaps' backups at once.
 
 ### On your phone
 Sign-in tokens, the ExoCloud key and sync status are kept in Android's
