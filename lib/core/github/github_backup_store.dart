@@ -69,7 +69,11 @@ class GithubBackupStore implements BackupStore {
       final current = await _store.getGithubToken();
       if (current != null && current != used) return attempt();
       if (await _github.tokenWorks(used)) throw GithubAuthGlitchException();
-      if (await _renew(used)) return attempt();
+      final renewal = await _renew(used);
+      if (renewal is _Renewed) return attempt();
+      if (renewal is _RenewFailed) throw GithubRenewException(renewal.reason);
+      // Nothing to renew with: a sign-in that never expires (OAuth App), or
+      // one made before Connector kept refresh tokens. Plain "Reconnect".
       rethrow;
     }
   }
@@ -79,26 +83,30 @@ class GithubBackupStore implements BackupStore {
     final token = await _store.getGithubToken();
     if (token == null) return false;
     if (await _github.tokenWorks(token)) return true;
-    return _renew(token);
+    return await _renew(token) is _Renewed;
   }
 
   /// Swaps [dead] for a renewed token, if this sign-in can be renewed.
   /// One renewal at a time across both engines: a refresh token works once.
-  Future<bool> _renew(String dead) async {
+  Future<_Renewal> _renew(String dead) async {
     final refresher = _refresher;
-    if (refresher == null) return false;
-    return SyncLock.run(
+    if (refresher == null) return const _NothingToRenew();
+    return SyncLock.run<_Renewal>(
       () async {
         // Renewed (or reconnected) by someone else while this waited.
         final current = await _store.getGithubToken();
-        if (current != null && current != dead) return true;
+        if (current != null && current != dead) return const _Renewed();
         final refreshToken = await _store.getGithubRefreshToken();
-        if (refreshToken == null) return false;
-        final fresh = await refresher.refresh(refreshToken);
-        if (fresh == null) return false;
+        if (refreshToken == null) return const _NothingToRenew();
+        final GithubTokens fresh;
+        try {
+          fresh = await refresher.refresh(refreshToken);
+        } on GithubRenewException catch (e) {
+          return _RenewFailed(e.reason);
+        }
         await _store.setGithubToken(fresh.accessToken);
         await _store.setGithubRefreshToken(fresh.refreshToken);
-        return true;
+        return const _Renewed();
       },
       lock: SyncLock.githubTokenName,
       wait: const Duration(seconds: 30),
@@ -242,4 +250,22 @@ class GithubBackupStore implements BackupStore {
     }
     return (token: token, owner: owner);
   }
+}
+
+/// How [GithubBackupStore._renew] went.
+sealed class _Renewal {
+  const _Renewal();
+}
+
+class _Renewed extends _Renewal {
+  const _Renewed();
+}
+
+class _NothingToRenew extends _Renewal {
+  const _NothingToRenew();
+}
+
+class _RenewFailed extends _Renewal {
+  const _RenewFailed(this.reason);
+  final GithubRenewFailure reason;
 }

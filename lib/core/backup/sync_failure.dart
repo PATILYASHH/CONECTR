@@ -8,6 +8,7 @@ import '../exocloud/exocloud_api.dart';
 import '../exocloud/exocloud_backup_store.dart';
 import '../exocloud/exocloud_crypto.dart';
 import '../github/github_api.dart';
+import '../github/github_token_refresher.dart';
 import '../google/drive_api.dart';
 import '../google/drive_backup_store.dart';
 import '../google/google_auth.dart';
@@ -93,6 +94,28 @@ class SyncFailure {
         "Couldn't read this phone's saved sign-in just now. Sync again in a "
         'moment.',
         transient: true,
+      ),
+      // GitHub's 8-hour sign-in ran out and couldn't be renewed. Each
+      // reason has its own fix, so the card names it; reconnecting always
+      // works for now.
+      GithubRenewException(:final reason) => SyncFailure(
+        switch (reason) {
+          GithubRenewFailure.notDeployed =>
+            "GitHub's sign-in ran out after 8 hours, and Connector's renewal "
+                "service isn't deployed on the server yet. Reconnect GitHub "
+                'for now.',
+          GithubRenewFailure.notSetUp =>
+            "GitHub's sign-in ran out after 8 hours, and Connector's renewal "
+                "service is missing its GitHub app keys. Reconnect GitHub for "
+                'now.',
+          GithubRenewFailure.notSignedIn =>
+            "GitHub's sign-in ran out, and it couldn't be renewed because "
+                "you're signed out of Connector here. Reconnect GitHub.",
+          GithubRenewFailure.refused =>
+            "GitHub's sign-in ran out, and GitHub refused to renew it. "
+                'Reconnect GitHub.',
+        },
+        needsReconnect: true,
       ),
       GithubApiException(statusCode: 401) => const SyncFailure(
         'GitHub access was revoked or has expired. Reconnect GitHub.',
