@@ -512,7 +512,10 @@ export function transactionSummary(
 ): string {
   const acc = new Map(s.accounts.map((a) => [a.id, a.name]));
   const cat = new Map(s.categories.map((c) => [c.id, c.name]));
-  const amount = money(p.amount, s.currency);
+  // XPENC saves the amount in the account's own currency, so say it in that.
+  const currency = s.accounts.find((a) => a.id === p.accountId)?.currency ??
+    s.currency;
+  const amount = money(p.amount, currency);
   const from = acc.get(p.accountId) ?? `account #${p.accountId}`;
   if (p.type === "transfer") {
     return `Transfer ${amount} from ${from} to ${
@@ -524,6 +527,18 @@ export function transactionSummary(
     ? ` → ${cat.get(p.categoryId) ?? `#${p.categoryId}`}`
     : "";
   return `Add ${p.type} ${amount}${at} on ${shortDay(p.date)}, ${from}${into}`;
+}
+
+/** Checks a proposed PLANR list against the snapshot; the reason, or null.
+ * PLANR would otherwise quietly drop a list it doesn't have. */
+export function checkPlanrList(
+  s: PlanrSnapshot,
+  listId: number | undefined,
+): string | null {
+  if (listId == null) return null;
+  return (s.lists ?? []).some((l) => l.id === listId)
+    ? null
+    : `no PLANR list with id ${listId} — call planr_reminders for the lists, or leave listId out`;
 }
 
 /** Checks a proposed transaction against the snapshot; the reason, or null. */

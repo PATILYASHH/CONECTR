@@ -30,6 +30,7 @@ import {
   asExomaps,
   asPlanr,
   asXpenc,
+  checkPlanrList,
   checkTransaction,
   describeDays,
   describeTransaction,
@@ -686,7 +687,7 @@ Deno.serve(
               inputSchema: z.object({
                 type: z.enum(["expense", "income", "transfer"]),
                 amountMinor: z.number().int().positive().describe(
-                  "In paise/cents: ₹450 is 45000",
+                  "In paise/cents of the account's own currency: ₹450 is 45000",
                 ),
                 date: day,
                 accountId: z.number().int(),
@@ -771,6 +772,11 @@ Deno.serve(
               annotations: PROPOSE,
             },
             guard(async (a) => {
+              // Only while PLANR shares: without a snapshot CONECTR isn't
+              // fetching PLANR's suggestions, so this would wait for nobody.
+              const { s } = await planr();
+              const badList = checkPlanrList(s, a.listId);
+              if (badList) throw new ToolError(badList);
               if (!a.at && !a.date) {
                 throw new ToolError(
                   "Give `at` (date-time) or `date` (all-day).",
@@ -864,12 +870,13 @@ Deno.serve(
               }),
               annotations: PROPOSE,
             },
-            guard(async (a) =>
-              await propose("planr", "add_note", {
+            guard(async (a) => {
+              await planr(); // Only while PLANR shares, as for reminders.
+              return await propose("planr", "add_note", {
                 title: a.title,
                 body: a.body,
-              }, `New note: ${a.title}`)
-            ),
+              }, `New note: ${a.title}`);
+            }),
           );
 
           // ── ExoMaps ───────────────────────────────────────────────────────

@@ -5,6 +5,7 @@ import {
   asExomaps,
   asPlanr,
   asXpenc,
+  checkPlanrList,
   checkTransaction,
   describeDays,
   distanceM,
@@ -198,6 +199,45 @@ Deno.test("the summary line the phone shows", () => {
       toAccountId: 2,
     }),
     "Transfer ₹1,000 from HDFC to Cash on 5 Dec",
+  );
+});
+
+Deno.test("the summary says the account's own currency", () => {
+  const usd = {
+    ...x,
+    accounts: [...x.accounts, {
+      id: 9,
+      name: "Wise USD",
+      type: "bank",
+      balance: 0,
+      currency: "USD",
+    }],
+  };
+  assertEquals(
+    transactionSummary(usd, {
+      type: "expense",
+      amount: 1250,
+      date: "2026-12-20",
+      accountId: 9,
+    }),
+    "Add expense $12.50 on 20 Dec, Wise USD",
+  );
+});
+
+Deno.test("a proposed PLANR list must be one PLANR has", () => {
+  const p: PlanrSnapshot = {
+    format: "planr-ai",
+    version: 1,
+    updatedAt: 0,
+    lists: [{ id: 1, name: "XPENC" }],
+    reminders: [],
+  };
+  assertEquals(checkPlanrList(p, undefined), null);
+  assertEquals(checkPlanrList(p, 1), null);
+  assertMatch(checkPlanrList(p, 7) ?? "", /no PLANR list with id 7/);
+  assertMatch(
+    checkPlanrList({ ...p, lists: undefined }, 1) ?? "",
+    /no PLANR list/,
   );
 });
 
