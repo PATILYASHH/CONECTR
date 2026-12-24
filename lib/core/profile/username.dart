@@ -1,9 +1,12 @@
-/// Mirrors the `username_format` check in
-/// `supabase/migrations/20261024000001_profiles.sql`. The database is the
-/// real gate — this only lets the UI explain a bad name before a round trip.
+/// The rules for a new username. Accounts live in the ExoSynk project now,
+/// and the ExoSynk username is the one every app shows, so CONECTR accepts
+/// any name ExoSynk gives out: a to z, 0 to 9 and _, up to 30 characters
+/// (ExoSynk makes names from an email, up to 28 letters plus a number).
+/// The database is the real gate — this only lets the UI explain a bad name
+/// before a round trip.
 class Username {
   static const minLength = 3;
-  static const maxLength = 20;
+  static const maxLength = 30;
 
   static final _allowed = RegExp(r'^[a-z0-9_]+$');
 

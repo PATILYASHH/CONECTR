@@ -26,14 +26,18 @@ class ProfileRepository {
 
   SupabaseClient get _client => Supabase.instance.client;
 
-  /// Null if this account hasn't picked a username yet.
+  /// Null if this account hasn't picked a username yet. In the ExoSynk
+  /// project every account gets a profile row the moment it signs up, with
+  /// a username made from its email; one with no email (some GitHub
+  /// sign-ins) has a row with no username, which counts as not picked.
   Future<Profile?> fetchMine(String userId) async {
     final row = await _client
         .from('profiles')
         .select(_columns)
         .eq('id', userId)
         .maybeSingle();
-    return row == null ? null : Profile.fromJson(row);
+    if (row == null || row['username'] == null) return null;
+    return Profile.fromJson(row);
   }
 
   Future<bool> isUsernameAvailable(String username) async {
@@ -46,11 +50,23 @@ class ProfileRepository {
 
   /// Throws [UsernameTakenException] if [username] went to someone else
   /// since it was checked.
+  ///
+  /// Updates the row when there is one (the ExoSynk project makes it at
+  /// sign-up) and inserts it otherwise (the old CONECTR project), so this
+  /// works against either until every build points at ExoSynk.
   Future<Profile> claimUsername(String username) async {
+    final id = _client.auth.currentUser!.id;
     try {
+      final updated = await _client
+          .from('profiles')
+          .update({'username': username})
+          .eq('id', id)
+          .select(_columns)
+          .maybeSingle();
+      if (updated != null) return Profile.fromJson(updated);
       final row = await _client
           .from('profiles')
-          .insert({'id': _client.auth.currentUser!.id, 'username': username})
+          .insert({'id': id, 'username': username})
           .select(_columns)
           .single();
       return Profile.fromJson(row);
