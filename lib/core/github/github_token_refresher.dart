@@ -24,10 +24,34 @@ class GithubTokens {
 /// tokens don't expire and come with no refresh token, so none of this
 /// runs for them.
 abstract class GithubTokenRefresher {
-  /// Null when it can't be renewed here: the refresh token is spent or
-  /// revoked, or renewing isn't set up. Throws when the server can't be
-  /// reached (worth retrying later).
-  Future<GithubTokens?> refresh(String refreshToken);
+  /// Throws [GithubRenewException] when it can't be renewed here, saying
+  /// why; any other error (no network) is worth retrying later.
+  Future<GithubTokens> refresh(String refreshToken);
+}
+
+/// Why an expired GitHub sign-in couldn't be renewed. Each one needs a
+/// different fix, so the "Reconnect GitHub" card says which it was.
+enum GithubRenewFailure {
+  /// This phone's Connector account isn't signed in just now.
+  notSignedIn,
+
+  /// The `github-token-refresh` Edge Function isn't deployed (404).
+  notDeployed,
+
+  /// It's deployed without GITHUB_CLIENT_ID / GITHUB_CLIENT_SECRET (501).
+  notSetUp,
+
+  /// GitHub or the function said no: a spent or revoked refresh token,
+  /// wrong client secret, or a different GitHub account.
+  refused,
+}
+
+class GithubRenewException implements Exception {
+  const GithubRenewException(this.reason);
+  final GithubRenewFailure reason;
+
+  @override
+  String toString() => 'GithubRenewException(${reason.name})';
 }
 
 /// Renews through the `github-token-refresh` Supabase Edge Function, which
@@ -38,10 +62,12 @@ class EdgeGithubTokenRefresher implements GithubTokenRefresher {
   static const functionName = 'github-token-refresh';
 
   @override
-  Future<GithubTokens?> refresh(String refreshToken) async {
+  Future<GithubTokens> refresh(String refreshToken) async {
     // The function only answers signed-in Connector accounts.
     final session = await SessionTokens.get();
-    if (session is! HaveToken) return null;
+    if (session is! HaveToken) {
+      throw const GithubRenewException(GithubRenewFailure.notSignedIn);
+    }
 
     final res = await http
         .post(
@@ -54,13 +80,22 @@ class EdgeGithubTokenRefresher implements GithubTokenRefresher {
           body: jsonEncode({'refresh_token': refreshToken}),
         )
         .timeout(const Duration(seconds: 30));
-    // 404: the function isn't deployed. 400/401/403: GitHub or the
-    // function said no. Either way, only reconnecting helps.
-    if (res.statusCode != 200) return null;
+    switch (res.statusCode) {
+      case 200:
+        break;
+      case 404:
+        throw const GithubRenewException(GithubRenewFailure.notDeployed);
+      case 501:
+        throw const GithubRenewException(GithubRenewFailure.notSetUp);
+      // 400/401/403, or the function failing: only reconnecting helps.
+      default:
+        throw const GithubRenewException(GithubRenewFailure.refused);
+    }
     final body = jsonDecode(res.body);
-    if (body is! Map<String, dynamic>) return null;
-    final access = body['access_token'];
-    if (access is! String || access.isEmpty) return null;
+    final access = body is Map<String, dynamic> ? body['access_token'] : null;
+    if (body is! Map<String, dynamic> || access is! String || access.isEmpty) {
+      throw const GithubRenewException(GithubRenewFailure.refused);
+    }
     final next = body['refresh_token'];
     return GithubTokens(
       accessToken: access,

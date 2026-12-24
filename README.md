@@ -120,6 +120,11 @@ To build it yourself, use **your own** project:
    `supabase secrets set GITHUB_CLIENT_ID=… GITHUB_CLIENT_SECRET=…`, then
    `supabase functions deploy github-token-refresh`
    (see [`supabase/functions/github-token-refresh`](supabase/functions/github-token-refresh/index.ts)).
+   If GitHub still asks to reconnect after about 8 hours, the red card says
+   why: the function isn't deployed, it's missing its keys, or GitHub
+   refused the renewal. `supabase functions list` and `supabase secrets list`
+   show what the project has. The secrets must be the client ID and secret
+   of the same GitHub App that Supabase's GitHub provider uses.
 4. **Database**: run each file in [`supabase/migrations/`](supabase/migrations)
    once, in filename order, in the SQL Editor (or `supabase db push`). The
    backup-destinations migration also creates ExoCloud's private storage

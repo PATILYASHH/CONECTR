@@ -6,6 +6,7 @@ import 'package:conectr/core/apps/sync_app.dart';
 import 'package:conectr/core/backup/backup_folder_service.dart';
 import 'package:conectr/core/backup/backup_meta.dart';
 import 'package:conectr/core/backup/backup_sync_service.dart';
+import 'package:conectr/core/backup/sync_failure.dart';
 import 'package:conectr/core/backup/git_blob_sha.dart';
 import 'package:conectr/core/config/app_config.dart';
 import 'package:conectr/core/device/device_identity.dart';
@@ -376,18 +377,53 @@ void main() {
       expect(refresher.used, isEmpty);
     });
 
-    test('a refresh token GitHub refuses still says reconnect', () async {
+    test('a refresh token GitHub refuses still says reconnect, and why',
+        () async {
       await store.setGithubRefreshToken('ghr_spent');
       github.pushFrom('pixel', ago(120), 'pixel data');
       github.revoked.add('token');
-      refresher.next = null;
+      refresher.failure = GithubRenewFailure.refused;
       await expectLater(
         service.pull(),
         throwsA(
-          isA<GithubApiException>().having((e) => e.statusCode, 'status', 401),
+          isA<GithubRenewException>().having(
+            (e) => e.reason,
+            'reason',
+            GithubRenewFailure.refused,
+          ),
         ),
       );
       expect(await store.getGithubToken(), 'token');
+    });
+
+    test('a renewal service that isn\'t deployed is named on the card',
+        () async {
+      await store.setGithubRefreshToken('ghr_old');
+      github.pushFrom('pixel', ago(120), 'pixel data');
+      github.revoked.add('token');
+      refresher.failure = GithubRenewFailure.notDeployed;
+      Object? error;
+      try {
+        await service.pull();
+      } catch (e) {
+        error = e;
+      }
+      final failure = SyncFailure.from(error!);
+      expect(failure.needsReconnect, isTrue);
+      expect(failure.message, contains("isn't deployed"));
+    });
+
+    test('opening the app keeps the card red when renewal fails', () async {
+      await store.setGithubRefreshToken('ghr_old');
+      github.revoked.add('token');
+      refresher.failure = GithubRenewFailure.notSetUp;
+      await store.updateSyncState((s) {
+        s.problem = 'GitHub access was revoked or has expired.';
+        s.problemNeedsReconnect = true;
+      });
+      await service.recheckAccess();
+      expect((await service.state()).problemNeedsReconnect, isTrue);
+      expect(await store.getGithubRefreshToken(), 'ghr_old');
     });
   });
   group('EXOBACKUPS', () {
@@ -758,11 +794,14 @@ class _FakeDevice implements DeviceIdentity {
 
 class _FakeRefresher implements GithubTokenRefresher {
   GithubTokens? next;
+  GithubRenewFailure failure = GithubRenewFailure.refused;
   final used = <String>[];
 
   @override
-  Future<GithubTokens?> refresh(String refreshToken) async {
+  Future<GithubTokens> refresh(String refreshToken) async {
     used.add(refreshToken);
-    return next;
+    final tokens = next;
+    if (tokens == null) throw GithubRenewException(failure);
+    return tokens;
   }
 }
