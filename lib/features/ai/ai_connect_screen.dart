@@ -145,7 +145,7 @@ class _AiConnectScreenState extends ConsumerState<AiConnectScreen> {
                     _AppTile(
                       name: 'XPENC',
                       where:
-                          'Settings → Notifications → Share with AI through '
+                          'Settings → CONECTR → Share with AI through '
                           'CONECTR',
                       state: states?[AiApp.xpenc],
                     ),

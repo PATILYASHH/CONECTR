@@ -37,6 +37,7 @@ import {
   money,
   type PlanrSnapshot,
   shortDay,
+  suggestionsOff,
   totals,
   transactionSummary,
   type XpencSnapshot,
@@ -109,7 +110,7 @@ const INSTRUCTIONS =
 
 const NOT_SHARED: Record<App, string> = {
   xpenc:
-    'XPENC isn\'t shared with AI yet. In XPENC: Settings → Notifications → "Share with AI through CONECTR", then open XPENC once.',
+    'XPENC isn\'t shared with AI yet. In XPENC: Settings → CONECTR → "Share with AI through CONECTR", then open XPENC once.',
   planr:
     'PLANR isn\'t shared with AI yet. In PLANR: Settings → Connected apps → "Share with AI through CONECTR", then open PLANR once.',
 };
@@ -180,6 +181,15 @@ Deno.serve(
           );
         }
         return { s, note: got.note };
+      }
+
+      /** XPENC's snapshot, for a suggestion: only while the user allows them.
+       * Without one the phone isn't listening for suggestions either. */
+      async function xpencToSuggest(): Promise<XpencSnapshot> {
+        const { s } = await xpenc();
+        const off = suggestionsOff(s);
+        if (off) throw new ToolError(off);
+        return s;
       }
 
       async function planr(): Promise<{ s: PlanrSnapshot; note: string }> {
@@ -255,7 +265,9 @@ Deno.serve(
             },
             guard(async () => {
               const { data: snaps, error } = await supabase.from("ai_snapshots")
-                .select("app, app_updated_at, uploaded_at");
+                .select(
+                  "app, app_updated_at, uploaded_at, canSuggest:data->canSuggest",
+                );
               if (error) throw new ToolError(error.message);
               const { count } = await supabase
                 .from("ai_requests")
@@ -267,6 +279,8 @@ Deno.serve(
                   ? {
                     app,
                     shared: true,
+                    // Only XPENC can turn them off, and only `false` means off.
+                    canSuggest: s.canSuggest !== false,
                     dataAsOf: age(Date.parse(s.app_updated_at), now),
                     at: s.app_updated_at,
                   }
@@ -662,7 +676,7 @@ Deno.serve(
               annotations: PROPOSE,
             },
             guard(async (a) => {
-              const { s } = await xpenc();
+              const s = await xpencToSuggest();
               const p = { ...a, amount: a.amountMinor };
               const bad = checkTransaction(s, p);
               if (bad) throw new ToolError(bad);
@@ -693,8 +707,7 @@ Deno.serve(
               if (!isDay(a.dueDate)) {
                 throw new ToolError("dueDate must be YYYY-MM-DD");
               }
-              const got = await snapshot("xpenc");
-              const cur = (got && asXpenc(got.data)?.currency) || "INR";
+              const { currency: cur } = await xpencToSuggest();
               const amt = a.amountMinor != null
                 ? ` ${money(a.amountMinor, cur)}`
                 : "";
