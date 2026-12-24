@@ -3,8 +3,10 @@ import { assertEquals, assertMatch } from "jsr:@std/assert@1";
 import {
   age,
   asExomaps,
+  asFitns,
   asPlanr,
   asXpenc,
+  checkFoodDay,
   checkPlanrList,
   checkTransaction,
   describeDays,
@@ -13,14 +15,19 @@ import {
   filterPlaces,
   filterReminders,
   filterTransactions,
+  type FitnsSnapshot,
+  foodSummary,
   isDay,
   metres,
   money,
   type PlanrSnapshot,
   suggestionsOff,
+  summariseDays,
+  summariseFood,
   summariseTrips,
   totals,
   transactionSummary,
+  unknownExercises,
   type XpencSnapshot,
 } from "./lib.ts";
 
@@ -365,4 +372,135 @@ Deno.test("trips: numbers only, filtered and totalled", () => {
   );
   assertEquals(summariseTrips(e).totals.count, 0);
   assertEquals(asExomaps(withTrips), withTrips);
+});
+
+// ── FITNS ────────────────────────────────────────────────────────────────
+
+const f: FitnsSnapshot = {
+  format: "fitns-ai",
+  version: 1,
+  updatedAt: 1,
+  goals: { kcal: 2200, proteinG: 120, waterMl: 2500, steps: 8000 },
+  days: [
+    { date: "2026-12-24", steps: 900, kcal: 300, proteinG: 10, waterMl: 250 },
+    {
+      date: "2026-12-23",
+      steps: 9000,
+      kcal: 2100,
+      proteinG: 100,
+      waterMl: 0,
+      sleepMinutes: 420,
+    },
+    { date: "2026-12-22", steps: 7000, kcal: 0, proteinG: 0, waterMl: 2000 },
+  ],
+  foodLog: [
+    {
+      date: "2026-12-24",
+      meal: "breakfast",
+      name: "Poha",
+      serving: "1 plate",
+      servings: 1,
+      kcal: 300,
+      proteinG: 6.2,
+      carbsG: 50,
+      fatG: 8,
+    },
+    {
+      date: "2026-12-23",
+      meal: "snacks",
+      name: "Ice cream",
+      kcal: 207,
+      proteinG: 3.5,
+      carbsG: 24,
+      fatG: 11,
+    },
+    {
+      date: "2026-12-23",
+      meal: "lunch",
+      name: "Dal rice",
+      kcal: 550,
+      proteinG: 18.1,
+      carbsG: 90,
+      fatG: 9,
+    },
+  ],
+  exercises: ["Barbell bench press", "Dumbbell bench press", "Squat", "Plank"],
+};
+
+Deno.test("asFitns checks the format", () => {
+  assertEquals(asFitns(f), f);
+  assertEquals(asFitns({ ...f, version: 2 }), null);
+  assertEquals(asFitns({ ...f, foodLog: undefined }), null);
+  assertEquals(asFitns({ ...f, goals: null }), null);
+});
+
+Deno.test("days: averages skip empty days and the one still running", () => {
+  const all = summariseDays(f);
+  assertEquals(all.days.length, 3);
+  assertEquals(all.averages, {
+    steps: 8000,
+    kcal: 2100, // nothing logged on the 22nd isn't a day without food
+    proteinG: 100,
+    waterMl: 2000,
+    sleepMinutes: 420,
+  });
+  const one = summariseDays(f, { from: "2026-12-24" });
+  assertEquals(one.days.map((d) => d.date), ["2026-12-24"]);
+  assertEquals(one.averages.steps, null);
+});
+
+Deno.test("food: filtered, with each day's total", () => {
+  const all = summariseFood(f);
+  assertEquals(all.perDay, [
+    { date: "2026-12-24", kcal: 300, proteinG: 6.2, carbsG: 50, fatG: 8 },
+    { date: "2026-12-23", kcal: 757, proteinG: 21.6, carbsG: 114, fatG: 20 },
+  ]);
+  const names = (x: Parameters<typeof summariseFood>[1]) =>
+    summariseFood(f, x).foods.map((e) => e.name);
+  assertEquals(names({ search: "ICE" }), ["Ice cream", "Dal rice"]);
+  assertEquals(names({ meal: "lunch" }), ["Dal rice"]);
+  assertEquals(names({ to: "2026-12-23", meal: "snacks" }), ["Ice cream"]);
+});
+
+Deno.test("food is for the last week, give or take a time zone", () => {
+  const now = Date.UTC(2026, 11, 24, 20);
+  assertEquals(checkFoodDay(undefined, now), null);
+  assertEquals(checkFoodDay("2026-12-24", now), null);
+  assertEquals(checkFoodDay("2026-12-25", now), null); // already there in India
+  assertEquals(checkFoodDay("2026-12-16", now), null);
+  assertMatch(checkFoodDay("2026-12-26", now) ?? "", /hasn't happened/);
+  assertMatch(checkFoodDay("2026-12-15", now) ?? "", /last 7 days/);
+  assertMatch(checkFoodDay("yesterday", now) ?? "", /YYYY-MM-DD/);
+});
+
+Deno.test("the food line the phone shows", () => {
+  assertEquals(
+    foodSummary({ name: "Ice cream", kcal: 206.6 }),
+    "Add Ice cream, 207 kcal",
+  );
+  assertEquals(
+    foodSummary({
+      name: "Ice cream",
+      kcal: 207,
+      serving: "1 cup",
+      meal: "snacks",
+      date: "2026-12-23",
+    }),
+    "Add Ice cream (1 cup), 207 kcal, to snacks on 23 Dec",
+  );
+});
+
+Deno.test("a routine's exercises: whole names in any case, or a close one", () => {
+  assertEquals(unknownExercises(f, ["squat", " Plank "]), []);
+  assertEquals(unknownExercises(f, ["Bench press", "Moonwalk"]), [
+    {
+      name: "Bench press",
+      didYouMean: ["Barbell bench press", "Dumbbell bench press"],
+    },
+    { name: "Moonwalk", didYouMean: [] },
+  ]);
+  assertEquals(
+    unknownExercises({ ...f, exercises: undefined }, ["Squat"]),
+    [],
+  );
 });

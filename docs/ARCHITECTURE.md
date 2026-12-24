@@ -63,6 +63,38 @@ builds the feed            keeps xpenc/dues.json,           one reminder per due
   so PLANR clears its open XPENC reminders.
 - Nothing here touches the network.
 
+## FITNS
+
+FITNS (workouts, food, steps) is offline too. Connector does three things for
+it, all through `FitnsProvider`, which answers `com.trakvrs.fitns` alone,
+checked by certificate (`FITNS_CERTS`) in the same way as PLANR.
+
+- **Backups** (`FITNS BACKUP`, `DDMMYYFITNSBACKUP.json`) follow the same sync
+  rules as XPENC's. FITNS asks for a pulled backup (`pendingBackup`), reads it
+  from `/pending-backup`, and reports the import (`confirmImport`).
+- **AI apps.** FITNS hands over a summary (`aiSnapshot`, format `fitns-ai`):
+  goals, 30 days of totals, two weeks of food, recent training and weight.
+  Suggestions come back with `aiRequests`, and FITNS shows each one on its
+  home screen until the user adds or dismisses it. Turning the switch off
+  sends `null`, which deletes the summary here and on the server.
+- **ExoMaps' walks and rides.** Passed across on the phone, like the dues:
+
+```
+ExoMaps                        Connector                     FITNS
+───────                        ─────────                     ─────
+"Share walks and rides  ──▶  ExomapsProvider.call      ──▶  FitnsProvider /trips
+with FITNS"                  ("trips", {file})              distance, speed along
+builds the file              keeps exomaps/trips.json       the way, nearby places
+```
+
+- The file (`format: "exomaps-trips"`) comes as a read-only file descriptor
+  and is copied as a stream, at most 24 MB, because a year of routes doesn't
+  fit in one call between apps.
+- `call("trips")` without a file (switch turned off) deletes it. So does
+  uninstalling ExoMaps, on FITNS's next read.
+- Routes never leave the phone. AI apps get a trip's numbers from FITNS, and
+  nothing about where it went.
+
 ## Auth
 
 - Sign-in is "Sign in with GitHub", handled entirely by **Supabase Auth**.

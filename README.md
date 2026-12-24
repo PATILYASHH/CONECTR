@@ -32,7 +32,7 @@ Backup, sync across phones, and friends, so your apps never need the internet th
 | [XPENC](https://github.com/PATILYASHH/XPENC) | Offline money manager | ✅ Supported |
 | [PLANR](https://github.com/PATILYASHH/PLANR) | Planner app | ✅ Supported · XPENC dues as reminders, backup & sync |
 | [ExoMaps](https://github.com/PATILYASHH/ExoMaps) | Offline maps | ✅ Supported · saved places, location alarms and (if you turn it on) trip stats for AI apps; same ExoSynk account and friends for encrypted location sharing |
-| [FITNS](https://github.com/Parthmagdum/FITNS) | Fitness app | 🛠️ Planned |
+| [FITNS](https://github.com/Parthmagdum/FITNS) | Offline fitness: workouts, food, water, steps | ✅ Supported from 1.8 · backup & sync, food and workouts for AI apps, walks and rides from ExoMaps |
 
 ## Highlights
 
@@ -44,7 +44,7 @@ Backup, sync across phones, and friends, so your apps never need the internet th
 - 🛡️ **Never overwrites newer data.** Uploads are fast-forward only: a phone never pushes over another phone's backup it hasn't taken in yet.
 - ⏱️ **Auto-sync** in the background, after every XPENC backup or hourly.
 - 👥 **Friends & shared entries.** Add friends by exact username and keep a shared owes/dues ledger that's the same on both phones. Every entry is accepted by the other side.
-- 🤖 **Use with AI apps.** Connect Claude, ChatGPT or any MCP app to CONECTR. It can read what XPENC and PLANR share and suggest entries and reminders, which you accept in the app. Set it up in CONECTR → **Connections → AI apps** (or Settings → AI apps). That page has the server address and the steps for each AI app. Sharing is off until you turn it on in XPENC or PLANR.
+- 🤖 **Use with AI apps.** Connect Claude, ChatGPT or any MCP app to CONECTR. It can read what XPENC, PLANR, ExoMaps and FITNS share, and suggest entries, reminders, places and meals, which you accept in the app. Tell it "I had an ice cream" and FITNS asks whether to log it. Set it up in CONECTR → **Connections → AI apps** (or Settings → AI apps). That page has the server address and the steps for each AI app. Sharing is off until you turn it on in each app.
 - 🔑 **Sign in with Google, email or GitHub.** Tokens stay in Android's secure storage.
 
 How it all works, and why: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
@@ -65,7 +65,7 @@ in by itself             backup to XPENC
 ## Download
 
 **Android only.** CONECTR passes data between apps on the phone itself
-(Android content providers, shared with XPENC and PLANR), which iOS doesn't
+(Android content providers, shared with your other apps), which iOS doesn't
 allow, so there's no iPhone version and none is planned.
 
 Get the APK from **[Releases](https://github.com/PATILYASHH/CONECTR/releases/latest)**:
@@ -145,7 +145,7 @@ To build it yourself, use **your own** project:
    Without `GOOGLE_WEB_CLIENT_ID` the app simply hides Google sign-in and
    Drive.
 6. **AI apps (optional — MCP server)**, so Claude, ChatGPT and other AI apps
-   can read what XPENC and PLANR share and suggest changes the user approves
+   can read what the apps share and suggest changes the user approves
    on the phone (design:
    [`docs/superpowers/specs/2026-12-23-ai-mcp-design.md`](docs/superpowers/specs/2026-12-23-ai-mcp-design.md)):
    1. Run `20261223000001_ai_mcp.sql` (step 4 covers it).

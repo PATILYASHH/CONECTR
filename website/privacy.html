@@ -21,21 +21,23 @@
 </nav>
 <main class="wrap prose">
 <h1>CONECTR Privacy Policy</h1>
-<p class="updated"><em>Last updated: 28 November 2026</em></p>
+<p class="updated"><em>Last updated: 24 December 2026</em></p>
 <p>CONECTR (shown on phones as "Connector") is an Android app made by
-<strong>ExoSynk Labs</strong>. It is the optional online companion to offline apps such as
-XPENC: it backs up the backup file those apps write, syncs it between your
-phones, and lets you share entries with friends. This policy explains what
-CONECTR handles, where it goes, and what it is never used for.</p>
+<strong>ExoSynk Labs</strong>. It is the optional online companion to the offline apps XPENC,
+PLANR, ExoMaps and FITNS: it backs up the backup file those apps write, syncs
+it between your phones, lets you share entries with friends, and lets AI apps
+you connect read what you choose to share. This policy explains what CONECTR
+handles, where it goes, and what it is never used for.</p>
 <h2>The short version</h2>
 <ul>
-<li>CONECTR only reads and writes the <strong>backup file</strong> your offline app (XPENC)
-  exports. It never opens that app's own database.</li>
+<li>CONECTR only handles what your offline apps hand it: the <strong>backup file</strong> they
+export, and a summary for AI apps if you turn that on. It never opens an
+app's own database.</li>
 <li>Your backups go <strong>where you choose</strong>: your own Google Drive, your own GitHub
-  account, or ExoCloud. ExoCloud backups are encrypted on your phone first, so
-  ExoSynk Labs cannot read them.</li>
+account, or ExoCloud. ExoCloud backups are encrypted on your phone first, so
+ExoSynk Labs cannot read them.</li>
 <li>No ads, no analytics or tracking, and your data is never sold or shared for
-  marketing.</li>
+marketing.</li>
 </ul>
 <h2>What CONECTR stores, and where</h2>
 <h3>Your account (Supabase)</h3>
@@ -43,29 +45,61 @@ CONECTR handles, where it goes, and what it is never used for.</p>
 <a href="https://supabase.com">Supabase</a> as its account service. It stores:</p>
 <ul>
 <li>your sign-in identity: the email address and name from Google, GitHub or
-  email sign-in;</li>
+email sign-in;</li>
 <li>the <strong>username</strong> (and optional display name) you choose, which friends use
-  to find you;</li>
+to find you;</li>
 <li>your <strong>friend list</strong> and friend requests;</li>
 <li><strong>shared entries</strong> you create with friends (who owes whom, amount,
-  currency, note, status) — visible only to you and that friend;</li>
+currency, note, status) — visible only to you and that friend;</li>
 <li>your account settings, such as which backup destination you chose.</li>
 </ul>
 <h3>Your backups — in the place you choose</h3>
 <ul>
-<li><strong>Google Drive.</strong> Backups are saved as files in an <code>XPENC Backup</code> folder in
-  <em>your own</em> Google Drive. ExoSynk Labs has no copy.</li>
-<li><strong>GitHub.</strong> Backups are saved to a private <code>XPENC-BACKUP</code> repository in
-  <em>your own</em> GitHub account. ExoSynk Labs has no copy.</li>
+<li><strong>Google Drive.</strong> Backups are saved as files in an <code>EXOBACKUPS</code> folder in
+<em>your own</em> Google Drive, with a folder inside for each app. ExoSynk Labs has
+no copy.</li>
+<li><strong>GitHub.</strong> Backups are saved to a private <code>EXOBACKUPS</code> repository in <em>your
+own</em> GitHub account. ExoSynk Labs has no copy.</li>
 <li><strong>ExoCloud.</strong> Backups are stored by ExoSynk Labs (on Supabase Storage), but
-  they are <strong>encrypted on your phone</strong> with AES-256-GCM before upload, using a
-  key that exists only on your phones and in the recovery key you keep. We
-  cannot decrypt them. Alongside each encrypted backup we keep: its size, the
-  time it was uploaded, the name and a random id of the phone it came from,
-  the name and time of the file XPENC wrote, and a fingerprint (hash) used to
-  tell whether two backups are identical. ExoCloud keeps your newest 10
-  backups and deletes older ones automatically.</li>
+they are <strong>encrypted on your phone</strong> with AES-256-GCM before upload, using a
+key that exists only on your phones and in the recovery key you keep. We
+cannot decrypt them. Alongside each encrypted backup we keep: its size, the
+time it was uploaded, the name and a random id of the phone it came from,
+the name and time of the file the app wrote, and a fingerprint (hash) used to
+tell whether two backups are identical. ExoCloud keeps your newest 10
+backups and deletes older ones automatically.
+ExoMaps keeps its own backups in ExoCloud the same way, with the same key:
+your saved places, saved routes, location alarms, trips and map settings,
+encrypted on the phone. ExoMaps' My cloud data screen shows everything in
+them and can delete all of ExoMaps' backups at once.</li>
 </ul>
+<h3>What you share with AI apps</h3>
+<p>Off until you turn it on, separately in each app (XPENC, PLANR, ExoMaps,
+FITNS). Then that app gives CONECTR a summary, and CONECTR keeps the latest one
+on Supabase so the AI apps <strong>you</strong> connect, such as Claude or ChatGPT, can read
+it:</p>
+<ul>
+<li><strong>XPENC:</strong> accounts, categories, about the last 400 days of transactions,
+budgets, loans, goals, and what people owe or are owed.</li>
+<li><strong>PLANR:</strong> reminders, lists and notes.</li>
+<li><strong>ExoMaps:</strong> saved places, location alarms, and trip numbers if you include
+them. Never your live location or your routes.</li>
+<li><strong>FITNS:</strong> goals, the last 30 days of steps, calories, protein, water and
+sleep, two weeks of your food log, recent workouts, activities, walks and
+rides (numbers only), body weight, and your routines. Never photos, period
+dates, notes or where you went.</li>
+</ul>
+<p>Unlike ExoCloud backups, these summaries are <strong>not</strong> end-to-end encrypted: an
+AI app couldn't read them otherwise. Other accounts can't open them, and an AI
+app can only once you've approved it. What it does with what it reads is up to
+that app's own privacy policy.</p>
+<p>What an AI app suggests is kept there too, along with your answer. Nothing it
+suggests changes an app until you accept it on your phone. Turning the switch
+off in an app deletes that app's summary.</p>
+<h3>Between your apps, on the phone only</h3>
+<p>XPENC's dues go to PLANR, and ExoMaps' walks and rides (with their routes) to
+FITNS, when you turn that on. CONECTR passes them across on the phone and
+never uploads them.</p>
 <h3>On your phone</h3>
 <p>Sign-in tokens, the ExoCloud key and sync status are kept in Android's
 encrypted secure storage on the device.</p>
@@ -73,10 +107,10 @@ encrypted secure storage on the device.</p>
 <p>When you choose Google sign-in or Google Drive, CONECTR asks Google for:</p>
 <ul>
 <li><strong>Your basic profile</strong> (<code>openid</code>, <code>email</code>, <code>profile</code>) — only to sign you in
-  to your CONECTR account.</li>
+to your CONECTR account.</li>
 <li><strong><code>drive.file</code></strong> — access limited to files CONECTR itself creates. CONECTR
-  uses it only to create the <code>XPENC Backup</code> folder and to save, list, read and
-  delete the backup files in it. It cannot see any other file in your Drive.</li>
+uses it only to create the <code>EXOBACKUPS</code> folder and to save, list, read and
+delete the backup files in it. It cannot see any other file in your Drive.</li>
 </ul>
 <p>Google Drive data is transferred directly between your phone and Google. It
 is not sent to ExoSynk Labs' servers, not used for advertising, not sold, not
@@ -92,23 +126,26 @@ including the Limited Use requirements.</p>
 <li>Sell, rent or trade your data.</li>
 <li>Show ads or use advertising or analytics SDKs.</li>
 <li>Read your backups. (Drive and GitHub backups are in your own accounts;
-  ExoCloud backups are encrypted with a key we never receive.)</li>
-<li>Share your data with anyone, except the services named above that make
-  CONECTR work (Supabase, and Google or GitHub when you choose them), or when
-  required by law.</li>
+ExoCloud backups are encrypted with a key we never receive.)</li>
+<li>Share your data with anyone, except the AI apps you connect, the services
+named above that make CONECTR work (Supabase, and Google or GitHub when you
+choose them), or when required by law.</li>
 </ul>
 <h2>Keeping and deleting your data</h2>
 <ul>
 <li><strong>Sign out</strong> in Settings to remove your sign-in, keys and connections from
-  that phone.</li>
+that phone.</li>
 <li><strong>Drive or GitHub backups</strong> are yours: delete them in Google Drive or GitHub
-  whenever you like.</li>
-<li><strong>ExoCloud backups, your account, username, friends and shared entries</strong> are
-  kept until you ask us to delete them. To delete your account and everything
-  stored with it, open a request on the project's
-  <a href="https://github.com/PATILYASHH/CONECTR/issues">GitHub page</a> or contact
-  ExoSynk Labs through <a href="https://exosynk.com">exosynk.com</a>. We'll confirm it's
-  your account before deleting.</li>
+whenever you like.</li>
+<li><strong>AI summaries</strong> are deleted when you turn sharing off in the app they came
+from. Disconnect an AI app at
+<a href="https://conectr.exosynk.com/oauth/consent">conectr.exosynk.com/oauth/consent</a>.</li>
+<li><strong>ExoCloud backups, AI apps' suggestions, your account, username, friends and
+shared entries</strong> are kept until you ask us to delete them. To delete your account and everything
+stored with it, open a request on the project's
+<a href="https://github.com/PATILYASHH/CONECTR/issues">GitHub page</a> or contact
+ExoSynk Labs through <a href="https://exosynk.com">exosynk.com</a>. We'll confirm it's
+your account before deleting.</li>
 </ul>
 <h2>Security</h2>
 <p>Connections use HTTPS. Access to every account's data in Supabase is limited
