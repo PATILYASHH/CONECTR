@@ -31,6 +31,7 @@ Backup, sync across phones, and friends, so your apps never need the internet th
 |---|---|---|
 | [XPENC](https://github.com/PATILYASHH/XPENC) | Offline money manager | ✅ Supported |
 | [PLANR](https://github.com/PATILYASHH/PLANR) | Planner app | ✅ Supported · XPENC dues as reminders, backup & sync |
+| [ExoMaps](https://github.com/PATILYASHH/ExoMaps) | Offline maps | ✅ Supported · saved places, location alarms and (if you turn it on) trip stats for AI apps; same ExoSynk account and friends for encrypted location sharing |
 | [FITNS](https://github.com/Parthmagdum/FITNS) | Fitness app | 🛠️ Planned |
 
 ## Highlights

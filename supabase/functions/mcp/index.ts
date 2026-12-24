@@ -27,17 +27,23 @@ import { z } from "npm:zod@4.6.7";
 import {
   age,
   type App,
+  asExomaps,
   asPlanr,
   asXpenc,
   checkTransaction,
+  describeDays,
   describeTransaction,
+  type ExomapsSnapshot,
+  filterPlaces,
   filterReminders,
   filterTransactions,
   isDay,
+  metres,
   money,
   type PlanrSnapshot,
   shortDay,
   suggestionsOff,
+  summariseTrips,
   totals,
   transactionSummary,
   type XpencSnapshot,
@@ -102,9 +108,10 @@ interface Database {
 const VERSION = "0.1.0";
 
 const INSTRUCTIONS =
-  `CONECTR connects you to the user's XPENC (offline money manager) and PLANR (offline planner).
+  `CONECTR connects you to the user's XPENC (offline money manager), PLANR (offline planner) and ExoMaps (offline maps: saved places and location alarms, never live location).
 - Reads come from a snapshot the apps upload through CONECTR; every answer says how old it is.
 - You cannot change anything directly. propose_* tools queue a suggestion that the user accepts or rejects on their phone; say so when you use them, and check list_requests later for the outcome.
+- Coordinates are WGS84 lat/lon in degrees; distances in metres.
 - Money is in minor units (paise/cents) in *Minor fields; amount fields are formatted text. Dates are YYYY-MM-DD.
 - Call get_status first if you're unsure what is shared.`;
 
@@ -113,6 +120,8 @@ const NOT_SHARED: Record<App, string> = {
     'XPENC isn\'t shared with AI yet. In XPENC: Settings → CONECTR → "Share with AI through CONECTR", then open XPENC once.',
   planr:
     'PLANR isn\'t shared with AI yet. In PLANR: Settings → Connected apps → "Share with AI through CONECTR", then open PLANR once.',
+  exomaps:
+    'ExoMaps isn\'t shared with AI yet. In ExoMaps: Settings → CONECTR → "Share with AI apps", then open ExoMaps once.',
 };
 
 class ToolError extends Error {}
@@ -204,6 +213,18 @@ Deno.serve(
         return { s, note: got.note };
       }
 
+      async function exomaps(): Promise<{ s: ExomapsSnapshot; note: string }> {
+        const got = await snapshot("exomaps");
+        if (!got) throw new ToolError(NOT_SHARED.exomaps);
+        const s = asExomaps(got.data);
+        if (!s) {
+          throw new ToolError(
+            "ExoMaps' snapshot is in a format this server doesn't know. Update CONECTR's server.",
+          );
+        }
+        return { s, note: got.note.replace("EXOMAPS", "ExoMaps") };
+      }
+
       async function propose(
         app: App,
         action: string,
@@ -227,8 +248,9 @@ Deno.serve(
           queued: summary,
           requestId: data.id,
           status: data.status,
-          next:
-            `Waiting for the user to accept it in ${app.toUpperCase()} on their phone. Nothing has changed yet.`,
+          next: `Waiting for the user to accept it in ${
+            app === "exomaps" ? "ExoMaps" : app.toUpperCase()
+          } on their phone. Nothing has changed yet.`,
         });
       }
 
@@ -273,19 +295,21 @@ Deno.serve(
                 .from("ai_requests")
                 .select("id", { count: "exact", head: true })
                 .eq("status", "pending");
-              const apps = (["xpenc", "planr"] as App[]).map((app) => {
-                const s = snaps?.find((r) => r.app === app);
-                return s
-                  ? {
-                    app,
-                    shared: true,
-                    // Only XPENC can turn them off, and only `false` means off.
-                    canSuggest: s.canSuggest !== false,
-                    dataAsOf: age(Date.parse(s.app_updated_at), now),
-                    at: s.app_updated_at,
-                  }
-                  : { app, shared: false, howToShare: NOT_SHARED[app] };
-              });
+              const apps = (["xpenc", "planr", "exomaps"] as App[]).map(
+                (app) => {
+                  const s = snaps?.find((r) => r.app === app);
+                  return s
+                    ? {
+                      app,
+                      shared: true,
+                      // Only XPENC can turn them off, and only `false` means off.
+                      canSuggest: s.canSuggest !== false,
+                      dataAsOf: age(Date.parse(s.app_updated_at), now),
+                      at: s.app_updated_at,
+                    }
+                    : { app, shared: false, howToShare: NOT_SHARED[app] };
+                },
+              );
               return text({ apps, suggestionsWaitingOnPhone: count ?? 0 });
             }),
           );
@@ -846,6 +870,217 @@ Deno.serve(
                 body: a.body,
               }, `New note: ${a.title}`)
             ),
+          );
+
+          // ── ExoMaps ───────────────────────────────────────────────────────
+
+          server.registerTool(
+            "exomaps_places",
+            {
+              title: "Find ExoMaps saved places",
+              description:
+                "The user's saved places (name, list, note, lat/lon). Give `near` to sort by distance from a point.",
+              inputSchema: z.object({
+                search: z.string().max(80).optional(),
+                list: z.string().max(40).optional().describe(
+                  'e.g. "Home", "Work", "Favourites"',
+                ),
+                near: z.object({
+                  lat: z.number().min(-90).max(90),
+                  lon: z.number().min(-180).max(180),
+                  radiusM: z.number().positive().max(500000).optional(),
+                }).optional(),
+                limit: z.number().int().min(1).max(200).default(50),
+              }),
+              annotations: READ,
+            },
+            guard(async (a) => {
+              const { s, note } = await exomaps();
+              const found = filterPlaces(s, a);
+              return text({
+                note,
+                matched: found.length,
+                places: found.slice(0, a.limit),
+              });
+            }),
+          );
+
+          server.registerTool(
+            "exomaps_alarms",
+            {
+              title: "List ExoMaps location alarms",
+              description:
+                "Alarms that ring when the user arrives at (enter) or leaves (leave) a place, checked on the phone by GPS.",
+              inputSchema: z.object({
+                status: z.enum(["on", "off", "all"]).default("all"),
+              }),
+              annotations: READ,
+            },
+            guard(async (a) => {
+              const { s, note } = await exomaps();
+              const alarms = s.alarms.filter((x) =>
+                a.status === "all" || (a.status === "on") === x.enabled
+              );
+              return text({
+                note,
+                alarms: alarms.map((x) => ({
+                  ...x,
+                  rings: `${
+                    x.trigger === "enter" ? "on arriving within" : "on leaving"
+                  } ${metres(x.radiusM)}, ${describeDays(x.repeatDays)}`,
+                })),
+              });
+            }),
+          );
+
+          server.registerTool(
+            "exomaps_trips",
+            {
+              title: "List ExoMaps trips",
+              description:
+                "Trips the user recorded or navigated in ExoMaps: date, how (Car, Motorbike, Cycle, Walk, Ride), distance, moving time, top and average speed, with totals. Numbers only: no routes or places. Only there if the user turned on trip stats in ExoMaps. Dates are YYYY-MM-DD.",
+              inputSchema: z.object({
+                from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+                to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+                mode: z.string().max(20).optional(),
+              }),
+              annotations: READ,
+            },
+            guard(async (a) => {
+              const { s, note } = await exomaps();
+              if (!s.trips) {
+                throw new ToolError(
+                  "ExoMaps isn't sharing trip stats. In ExoMaps: Settings → Share with AI apps → Include trip stats.",
+                );
+              }
+              return text({
+                note,
+                ...summariseTrips(s, {
+                  fromMs: a.from ? Date.parse(a.from) : undefined,
+                  toMs: a.to ? Date.parse(a.to) + 86400000 : undefined,
+                  mode: a.mode,
+                }),
+              });
+            }),
+          );
+
+          server.registerTool(
+            "propose_exomaps_place",
+            {
+              title: "Suggest an ExoMaps saved place",
+              description:
+                "Queues a place for the user to save in ExoMaps. Only use coordinates you are sure of.",
+              inputSchema: z.object({
+                name: z.string().min(1).max(120),
+                lat: z.number().min(-90).max(90),
+                lon: z.number().min(-180).max(180),
+                list: z.string().max(40).optional(),
+                note: z.string().max(1000).optional(),
+              }),
+              annotations: PROPOSE,
+            },
+            guard(async (a) =>
+              await propose("exomaps", "add_place", {
+                name: a.name,
+                lat: a.lat,
+                lon: a.lon,
+                ...(a.list && { list: a.list }),
+                ...(a.note && { note: a.note }),
+              }, `Save place: ${a.name}${a.list ? ` (${a.list})` : ""}`)
+            ),
+          );
+
+          server.registerTool(
+            "propose_exomaps_alarm",
+            {
+              title: "Suggest an ExoMaps location alarm",
+              description:
+                "Queues an alarm that rings when the user arrives at (enter) or leaves (leave) a place. Give `placeId` from exomaps_places, or lat/lon.",
+              inputSchema: z.object({
+                placeId: z.string().max(64).optional(),
+                lat: z.number().min(-90).max(90).optional(),
+                lon: z.number().min(-180).max(180).optional(),
+                label: z.string().min(1).max(120).optional(),
+                radiusM: z.number().min(100).max(20000).default(500),
+                trigger: z.enum(["enter", "leave"]).default("enter"),
+                repeatDays: z.array(z.number().int().min(1).max(7)).max(7)
+                  .optional().describe(
+                    "1 = Monday … 7 = Sunday; leave out for once",
+                  ),
+                note: z.string().max(500).optional(),
+              }),
+              annotations: PROPOSE,
+            },
+            guard(async (a) => {
+              let label = a.label;
+              if (a.placeId) {
+                const { s } = await exomaps();
+                const p = s.places.find((p) => p.id === a.placeId);
+                if (!p) {
+                  throw new ToolError(
+                    `No saved place with id ${a.placeId}: call exomaps_places for the ids.`,
+                  );
+                }
+                label ??= p.name;
+              } else if (a.lat == null || a.lon == null) {
+                throw new ToolError("Give placeId, or lat and lon.");
+              }
+              if (!label) throw new ToolError("Give the alarm a label.");
+              const payload = {
+                label,
+                ...(a.placeId
+                  ? { placeId: a.placeId }
+                  : { lat: a.lat!, lon: a.lon! }),
+                radiusM: a.radiusM,
+                trigger: a.trigger,
+                ...(a.repeatDays?.length && { repeatDays: a.repeatDays }),
+                ...(a.note && { note: a.note }),
+              };
+              return await propose(
+                "exomaps",
+                "add_alarm",
+                payload,
+                `Location alarm: ${label}, ${
+                  a.trigger === "enter" ? "on arriving within" : "on leaving"
+                } ${metres(a.radiusM)}, ${describeDays(a.repeatDays)}`,
+              );
+            }),
+          );
+
+          server.registerTool(
+            "propose_exomaps_alarm_change",
+            {
+              title: "Suggest turning an ExoMaps alarm on, off or removing it",
+              description: "Ids from exomaps_alarms.",
+              inputSchema: z.object({
+                id: z.string().max(64),
+                change: z.enum(["on", "off", "remove"]),
+              }),
+              annotations: PROPOSE,
+            },
+            guard(async (a) => {
+              const { s } = await exomaps();
+              const alarm = s.alarms.find((x) => x.id === a.id);
+              if (!alarm) {
+                throw new ToolError(
+                  `No alarm with id ${a.id}: call exomaps_alarms for the ids.`,
+                );
+              }
+              if (a.change === "remove") {
+                return await propose(
+                  "exomaps",
+                  "remove_alarm",
+                  { id: a.id },
+                  `Remove alarm: ${alarm.label}`,
+                );
+              }
+              return await propose(
+                "exomaps",
+                "set_alarm_enabled",
+                { id: a.id, enabled: a.change === "on" },
+                `Turn ${a.change} alarm: ${alarm.label}`,
+              );
+            }),
           );
 
           return server;

@@ -2,15 +2,22 @@
 import { assertEquals, assertMatch } from "jsr:@std/assert@1";
 import {
   age,
+  asExomaps,
   asPlanr,
   asXpenc,
   checkTransaction,
+  describeDays,
+  distanceM,
+  type ExomapsSnapshot,
+  filterPlaces,
   filterReminders,
   filterTransactions,
   isDay,
+  metres,
   money,
   type PlanrSnapshot,
   suggestionsOff,
+  summariseTrips,
   totals,
   transactionSummary,
   type XpencSnapshot,
@@ -219,4 +226,103 @@ Deno.test("suggestions: off only when XPENC says so", () => {
     suggestionsOff({ ...x, canSuggest: false }) ?? "",
     /turned suggestions off/,
   );
+});
+
+// ── ExoMaps ──────────────────────────────────────────────────────────────
+
+const e: ExomapsSnapshot = {
+  format: "exomaps-ai",
+  version: 1,
+  updatedAt: 1,
+  places: [
+    { id: "h", name: "Home", lat: 16.705, lon: 74.2433, list: "Home" },
+    {
+      id: "r",
+      name: "Rankala Lake",
+      lat: 16.6946,
+      lon: 74.2241,
+      list: "Favourites",
+      note: "evening walk",
+    },
+    { id: "p", name: "Pune office", lat: 18.5204, lon: 73.8567, list: "Work" },
+  ],
+  alarms: [
+    {
+      id: "a",
+      label: "Home",
+      lat: 16.705,
+      lon: 74.2433,
+      radiusM: 1500,
+      trigger: "enter",
+      enabled: true,
+      repeatDays: [1, 2, 3, 4, 5],
+    },
+  ],
+};
+
+Deno.test("asExomaps checks the format", () => {
+  assertEquals(asExomaps(e), e);
+  assertEquals(asExomaps({ ...e, format: "planr-ai" }), null);
+  assertEquals(asExomaps({ ...e, places: undefined }), null);
+});
+
+Deno.test("filterPlaces: search, list, nearest first", () => {
+  assertEquals(filterPlaces(e, { search: "walk" }).map((p) => p.id), ["r"]);
+  assertEquals(filterPlaces(e, { list: "work" }).map((p) => p.id), ["p"]);
+  const near = filterPlaces(e, {
+    near: { lat: 16.70, lon: 74.24, radiusM: 10000 },
+  });
+  assertEquals(near.map((p) => p.id), ["h", "r"]);
+  assertEquals(typeof near[0].distanceM, "number");
+});
+
+Deno.test("distances and days read well", () => {
+  const d = distanceM(16.705, 74.2433, 18.5204, 73.8567);
+  assertEquals(d > 200000 && d < 215000, true);
+  assertEquals(metres(500), "500 m");
+  assertEquals(metres(1500), "1.5 km");
+  assertEquals(metres(2000), "2 km");
+  assertEquals(describeDays([1, 2, 3, 4, 5]), "Weekdays");
+  assertEquals(describeDays([]), "Once");
+  assertEquals(describeDays([5, 1]), "Mon, Fri");
+});
+
+Deno.test("trips: numbers only, filtered and totalled", () => {
+  const day = Date.parse("2026-12-24");
+  const withTrips: ExomapsSnapshot = {
+    ...e,
+    trips: [
+      {
+        id: "1",
+        start: day,
+        end: day + 1800000,
+        mode: "Motorbike",
+        distanceM: 12000,
+        movingS: 1200,
+        topKmh: 62,
+        avgKmh: 36,
+      },
+      {
+        id: "2",
+        start: day - 86400000,
+        end: day - 86000000,
+        mode: "Walk",
+        distanceM: 2000,
+        movingS: 1500,
+        topKmh: 6,
+        avgKmh: 5,
+      },
+    ],
+  };
+  const all = summariseTrips(withTrips);
+  assertEquals(all.trips.map((t) => t.id), ["1", "2"]);
+  assertEquals(all.totals.distance, "14 km");
+  assertEquals(all.totals.topKmh, 62);
+  assertEquals(summariseTrips(withTrips, { mode: "walk" }).totals.count, 1);
+  assertEquals(
+    summariseTrips(withTrips, { fromMs: day }).trips[0].date,
+    "2026-12-24",
+  );
+  assertEquals(summariseTrips(e).totals.count, 0);
+  assertEquals(asExomaps(withTrips), withTrips);
 });
