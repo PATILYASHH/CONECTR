@@ -7,14 +7,27 @@ import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.database.Cursor
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
+import android.os.ParcelFileDescriptor
+import android.util.JsonReader
+import java.io.File
+import java.io.IOException
 
 /**
- * ExoMaps' way in: CONECTR for AI only (no backups yet). ExoMaps hands over
- * its snapshot of saved places and location alarms (`exomaps-ai`, never
- * live location) and reads, answers and confirms AI suggestions, exactly as
- * PLANR does through [PlanrProvider]. Files live in `filesDir/exomaps/ai/`
- * ([AiHandoff]); changed suggestions are announced on `content://…exomaps/ai`.
+ * ExoMaps' way in (no backups yet):
+ *
+ * - CONECTR for AI. ExoMaps hands over its snapshot of saved places and
+ *   location alarms (`exomaps-ai`, never live location) and reads, answers
+ *   and confirms AI suggestions, exactly as PLANR does through
+ *   [PlanrProvider]. Files live in `filesDir/exomaps/ai/` ([AiHandoff]);
+ *   changed suggestions are announced on `content://…exomaps/ai`.
+ * - `call("trips", null, {file})`: the walks and rides ExoMaps shares with
+ *   FITNS (`exomaps-trips`: the route, with the speed along it), kept in
+ *   `exomaps/trips.json` for [FitnsProvider]. They come as an open file,
+ *   because a call's text can't pass 1 MB. No file means the user stopped
+ *   sharing them, and CONECTR's copy goes. Never uploaded, and never part of
+ *   what AI apps read.
  *
  * Answers only ExoMaps: the caller must be `com.exosynk.exomaps`, signed by
  * one of [EXOMAPS_CERTS] or, until those are known, by the certificate the
@@ -29,9 +42,76 @@ class ExomapsProvider : ContentProvider() {
 
     override fun call(method: String, arg: String?, extras: Bundle?): Bundle? {
         val context = context ?: return null
-        if (method !in AiHandoff.METHODS) return null
+        if (method != "trips" && method !in AiHandoff.METHODS) return null
         if (!callerIsExomaps(context)) throw SecurityException("Only ExoMaps may read this.")
+        if (method == "trips") {
+            return Bundle().apply { putBoolean("ok", storeTrips(context, openedFile(extras))) }
+        }
         return AiHandoff.call(context, APP, method, arg, extras)
+    }
+
+    private fun openedFile(extras: Bundle?): ParcelFileDescriptor? {
+        if (extras == null) return null
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            return extras.getParcelable("file", ParcelFileDescriptor::class.java)
+        }
+        @Suppress("DEPRECATION")
+        return extras.getParcelable("file")
+    }
+
+    /**
+     * Keeps the trips in [opened], or drops CONECTR's copy when it's null.
+     * Only a plausible file is kept; FITNS checks every field again.
+     */
+    @Synchronized
+    private fun storeTrips(context: Context, opened: ParcelFileDescriptor?): Boolean {
+        val file = tripsFile(context)
+        if (opened == null) return !file.exists() || file.delete()
+        file.parentFile?.mkdirs()
+        val temp = File(file.path + ".tmp")
+        val kept = copy(opened, temp) && isTrips(temp) &&
+            (temp.renameTo(file) || (file.delete() && temp.renameTo(file)))
+        if (!kept) temp.delete()
+        return kept
+    }
+
+    /** False when it's longer than [MAX_TRIPS_BYTES], or can't be read. */
+    private fun copy(from: ParcelFileDescriptor, to: File): Boolean = try {
+        ParcelFileDescriptor.AutoCloseInputStream(from).use { input ->
+            to.outputStream().use { output ->
+                val buffer = ByteArray(64 * 1024)
+                var size = 0
+                var n = input.read(buffer)
+                while (n >= 0 && size <= MAX_TRIPS_BYTES) {
+                    output.write(buffer, 0, n)
+                    size += n
+                    n = input.read(buffer)
+                }
+                size <= MAX_TRIPS_BYTES
+            }
+        }
+    } catch (e: IOException) {
+        false
+    }
+
+    /**
+     * Whole JSON that says it's ExoMaps' trips. Read as a stream: a long
+     * history, taken apart in memory all at once, could be too much for it.
+     */
+    private fun isTrips(file: File): Boolean = try {
+        JsonReader(file.bufferedReader()).use { json ->
+            var format: String? = null
+            json.beginObject()
+            while (json.hasNext()) {
+                if (json.nextName() == "format") format = json.nextString() else json.skipValue()
+            }
+            json.endObject()
+            format == "exomaps-trips"
+        }
+    } catch (e: IOException) {
+        false
+    } catch (e: IllegalStateException) {
+        false
     }
 
     private fun callerIsExomaps(context: Context): Boolean {
@@ -88,6 +168,20 @@ class ExomapsProvider : ContentProvider() {
         /** Keep in step with `MainActivity.AUTHORITY` in ExoMaps. */
         private const val AUTHORITY = "com.yash.xpenc.conectr.exomaps"
         const val EXOMAPS_PACKAGE = "com.exosynk.exomaps"
+
+        /** Keep in step with `MAX_TRIPS` in FITNS's ConectrBridge. */
+        private const val MAX_TRIPS_BYTES = 24 * 1024 * 1024
+
+        /** What ExoMaps last handed over for FITNS, if it's sharing. */
+        internal fun tripsFile(context: Context) = File(File(context.filesDir, APP), "trips.json")
+
+        internal fun installed(context: Context): Boolean = try {
+            context.packageManager.getPackageInfo(EXOMAPS_PACKAGE, 0)
+            true
+        } catch (e: PackageManager.NameNotFoundException) {
+            false
+        }
+
         private const val PIN_PREFS = "exomaps_pin"
         private const val KEY_CERTS = "certs"
         private const val KEY_INSTALLED_AT = "installedAt"

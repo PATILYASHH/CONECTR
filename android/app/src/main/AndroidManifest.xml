@@ -70,11 +70,19 @@
             android:authorities="com.yash.xpenc.conectr.planr"
             android:exported="true"/>
         <!-- ExoMaps' way in: CONECTR for AI (saved places and location
-             alarms). Answers ExoMaps alone, checked by package name and
-             signing certificate. -->
+             alarms), and the walks and rides it shares with FITNS. Answers
+             ExoMaps alone, checked by package name and signing
+             certificate. -->
         <provider
             android:name=".ExomapsProvider"
             android:authorities="com.yash.xpenc.conectr.exomaps"
+            android:exported="true"/>
+        <!-- FITNS's way in: a backup from another phone, CONECTR for AI, and
+             ExoMaps' walks and rides. Answers FITNS alone, checked by
+             package name and signing certificate. -->
+        <provider
+            android:name=".FitnsProvider"
+            android:authorities="com.yash.xpenc.conectr.fitns"
             android:exported="true"/>
         <!-- Don't delete the meta-data below.
              This is used by the Flutter tool to generate GeneratedPluginRegistrant.java -->
@@ -103,5 +111,8 @@
         <!-- ExoMaps: checking who asks ExomapsProvider, and opening it from
              an AI suggestion. -->
         <package android:name="com.exosynk.exomaps"/>
+        <!-- FITNS: checking who asks FitnsProvider, and opening it from an AI
+             suggestion. -->
+        <package android:name="com.trakvrs.fitns"/>
     </queries>
 </manifest>

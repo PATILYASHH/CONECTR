@@ -56,7 +56,7 @@ class AiSync {
       return AiSyncOutcome.busy;
     } catch (e) {
       // Anything unexpected ends the round with a reason, not silently: a
-      // round that throws never gets to tell XPENC and PLANR what waits.
+      // round that throws never gets to tell the apps what waits.
       detail = '$e';
       outcome = AiSyncOutcome.failed;
     }
@@ -69,7 +69,7 @@ class AiSync {
     final what = switch (outcome) {
       AiSyncOutcome.synced => 'Synced',
       AiSyncOutcome.idle =>
-        'Nothing to sync yet: turn on sharing in XPENC or PLANR first',
+        'Nothing to sync yet: turn on sharing in one of your apps first',
       AiSyncOutcome.signedOut => 'Signed out of CONECTR',
       AiSyncOutcome.busy => 'Already syncing',
       AiSyncOutcome.unavailable => "Couldn't reach CONECTR's server",
@@ -183,6 +183,7 @@ class AiSync {
     }
 
     final waiting = await _api.pending(t, app);
+    final names = await _names(t, waiting);
     await _files.writeRequests(
       app,
       signedIn: true,
@@ -195,6 +196,7 @@ class AiSync {
             'payload': r['payload'],
             'summary': r['summary'],
             'createdAt': r['created_at'],
+            'clientName': ?names[r['client_id']],
           },
       ],
       now: _now(),
@@ -210,5 +212,21 @@ class AiSync {
     // Remember only what still waits, so the list can't grow forever.
     await _files.setSeen(app, live);
     return notYet;
+  }
+
+  Map<String, String>? _clientNames;
+
+  /// Which AI app made each suggestion [waiting], so the app can say so.
+  /// Asked at most once a round, and a round never fails for want of a name.
+  Future<Map<String, String>> _names(
+    String token,
+    List<Map<String, dynamic>> waiting,
+  ) async {
+    if (waiting.every((r) => r['client_id'] == null)) return const {};
+    try {
+      return _clientNames ??= await _api.clientNames(token);
+    } catch (_) {
+      return const {};
+    }
   }
 }

@@ -23,8 +23,9 @@ class MainActivity : FlutterActivity() {
                 }
             }
         // Accept and Reject on an AI suggestion's notification (see
-        // ai_actions.dart): Accept opens XPENC, PLANR or ExoMaps on that suggestion
-        // with a one-time token. Reject never opens anything (Dart answers it).
+        // ai_actions.dart): Accept opens XPENC, PLANR, ExoMaps or FITNS on that
+        // suggestion with a one-time token. Reject never opens anything (Dart
+        // answers it).
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "conectr/ai")
             .setMethodCallHandler { call, result ->
                 val app = call.argument<String>("app")
@@ -32,6 +33,7 @@ class MainActivity : FlutterActivity() {
                     "xpenc" -> "com.yash.xpenc"
                     "planr" -> "com.exosynk.planr"
                     "exomaps" -> ExomapsProvider.EXOMAPS_PACKAGE
+                    "fitns" -> FitnsProvider.FITNS_PACKAGE
                     else -> null
                 }
                 val id = call.argument<String>("id")

@@ -38,6 +38,24 @@ enum SyncApp {
         'sync folder" — it saves a PLANRBACKUP file there after every '
         'change.\n\nThen pick that same folder here so Connector can read '
         'and write it.',
+  ),
+  fitns(
+    id: 'fitns',
+    name: 'FITNS',
+    packageName: 'com.trakvrs.fitns',
+    cloudFolder: 'FITNS BACKUP',
+    cloudFile: 'fitns_backup.json',
+    pulledFile: 'fitns_backup.json',
+    pullsIntoFolder: false,
+    localFolderHint: '"Download/BACKUP FITNS"',
+    makeBackupHint:
+        'In FITNS: Settings → CONECTR → turn on Back up online. It saves a '
+        'backup then, and each time you leave FITNS.',
+    folderSetupHint:
+        'In FITNS, open Settings → CONECTR and turn on "Back up online" — it '
+        'saves a FITNSBACKUP file into a "Download/BACKUP FITNS" folder then, '
+        'and each time you leave FITNS.\n\nThen pick that same folder here '
+        'so Connector can read and write it.',
   );
 
   const SyncApp({
@@ -70,8 +88,8 @@ enum SyncApp {
   final String pulledFile;
 
   /// Whether a pulled backup is also saved into the app's folder, for an
-  /// app that can "Import from file" (XPENC). PLANR takes it only from
-  /// Connector's inbox (`PlanrProvider`), by itself or after asking.
+  /// app that can "Import from file" (XPENC). PLANR and FITNS take it only
+  /// from Connector's inbox (`PlanrProvider`, `FitnsProvider`).
   final bool pullsIntoFolder;
   final String localFolderHint;
   final String makeBackupHint;
@@ -81,10 +99,12 @@ enum SyncApp {
   String get repoPath => '$cloudFolder/$cloudFile';
 
   /// The app's own backup names: `DDMMYYXPENCEBACKUP.json`,
-  /// `DDMMYYPLANRBACKUP.json`, plus MediaStore's rare "(1)" suffix.
+  /// `DDMMYYPLANRBACKUP.json`, `DDMMYYFITNSBACKUP.json`, plus MediaStore's
+  /// rare "(1)" suffix.
   RegExp get localBackupName => switch (this) {
     SyncApp.xpenc => RegExp(r'^\d{6}XPENCEBACKUP(\s?\(\d+\))?\.json$'),
     SyncApp.planr => RegExp(r'^\d{6}PLANRBACKUP(\s?\(\d+\))?\.json$'),
+    SyncApp.fitns => RegExp(r'^\d{6}FITNSBACKUP(\s?\(\d+\))?\.json$'),
   };
 
   static SyncApp? fromId(String? id) {

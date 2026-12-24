@@ -17,10 +17,11 @@ import org.json.JSONException
 import org.json.JSONObject
 
 /**
- * CONECTR for AI, on the phone: what XPENC and PLANR share with AI apps,
- * and the changes AI apps propose. Both providers ([XpencProvider],
- * [PlanrProvider]) hand their own app's calls here; the Dart side
- * (`ai_sync.dart`) does the network part. Files live in `filesDir/<app>/ai/`:
+ * CONECTR for AI, on the phone: what XPENC, PLANR, ExoMaps and FITNS share
+ * with AI apps, and the changes AI apps propose. Each app's provider
+ * ([XpencProvider], [PlanrProvider], [ExomapsProvider], [FitnsProvider])
+ * hands its own app's calls here; the Dart side (`ai_sync.dart`) does the
+ * network part. Files live in `filesDir/<app>/ai/`:
  *
  * - `snapshot.json`: the app's latest AI snapshot (`call("aiSnapshot", json)`),
  *   or `snapshot.off` once the app stopped sharing (`json` null), which has
@@ -80,7 +81,7 @@ object AiHandoff {
     /**
      * A one-time token for the user's Accept tap on suggestion [id]. The app
      * hands it back through [confirmAccept] before applying anything, so no
-     * other app can accept a suggestion by launching XPENC or PLANR itself.
+     * other app can accept a suggestion by launching that app itself.
      */
     fun issueAcceptToken(context: Context, app: String, id: String): String? {
         if (!REQUEST_ID.matches(id)) return null

@@ -49,7 +49,7 @@ class FileXpencInbox implements XpencInbox {
 
   final Future<Directory> Function() _root;
 
-  /// The folder under the app's storage: `xpenc`, `planr`.
+  /// The folder under the app's storage: `xpenc`, `planr`, `fitns`.
   final String dirName;
 
   /// False for an app that finds a pulled backup in its own folder by

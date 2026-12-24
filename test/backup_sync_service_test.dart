@@ -506,6 +506,51 @@ void main() {
       expect(await planr.upload(), isA<RemoteNotImported>());
     });
 
+    test('FITNS syncs on its own too, and waits for its yes', () async {
+      final root = Directory.systemTemp.createTempSync('conectr_fitns_');
+      addTearDown(() => root.deleteSync(recursive: true));
+      await store.setBackupFolderUri('fitns-tree', app: SyncApp.fitns);
+      final fitns = BackupSyncService(
+        backups: GithubBackupStore(github, store, app: SyncApp.fitns),
+        folder: folder,
+        store: store,
+        device: _FakeDevice('me'),
+        inbox: inboxFor(SyncApp.fitns, root: () async => root),
+        app: SyncApp.fitns,
+      );
+      folder.xpencBackup(ago(90), 'xpenc data');
+      expect(await fitns.upload(), isA<NoLocalBackup>());
+      folder.fitnsBackup(ago(80), 'fitns data');
+      expect(await fitns.upload(), isA<Uploaded>());
+      expect(
+        utf8.decode(github.history(_FakeGithub.fitnsKey).single.bytes),
+        'fitns data',
+      );
+      expect(github.commits, isEmpty);
+
+      github.pushFrom('pixel', ago(60), 'pixel', key: _FakeGithub.fitnsKey);
+      expect(await fitns.pull(), isA<Pulled>());
+      // FITNS reads it through `FitnsProvider`, not from its own folder.
+      expect(folder.content(SyncApp.fitns.pulledFile), isNull);
+      final waiting = File('${root.path}/fitns/${FileXpencInbox.pendingFile}');
+      expect(waiting.readAsStringSync(), 'pixel');
+      folder.fitnsBackup(ago(50), 'not restored yet');
+      expect(await fitns.upload(), isA<RemoteNotImported>());
+
+      // What `FitnsProvider.confirmImport` writes once it was restored.
+      File(
+        '${root.path}/fitns/${FileXpencInbox.importFile}',
+      ).writeAsStringSync(
+        jsonEncode({
+          'sha': gitBlobSha(utf8.encode('pixel')),
+          'at': ago(10).millisecondsSinceEpoch,
+        }),
+      );
+      folder.fitnsBackup(ago(5), 'after restoring');
+      expect(await fitns.upload(), isA<Uploaded>());
+      expect(waiting.existsSync(), isFalse);
+    });
+
     test(
       "PLANR's report of taking the pulled backup in lets uploads go on",
       () async {
@@ -575,6 +620,7 @@ class _FakeGithub implements GithubApi {
 
   static const xpencKey = 'EXOBACKUPS/XPENC BACKUP/xpenc_backup.json';
   static const planrKey = 'EXOBACKUPS/PLANR BACKUP/planr_backup.json';
+  static const fitnsKey = 'EXOBACKUPS/FITNS BACKUP/fitns_backup.json';
   static const legacyKey = 'XPENC-BACKUP/xpenc_backup.json';
 
   List<_Commit> history(String key) => _histories.putIfAbsent(key, () => []);
@@ -729,6 +775,10 @@ class _FakeFolder implements BackupFolderService {
   /// PLANR writing its backup.
   void planrBackup(DateTime modified, String content) =>
       _files['301126PLANRBACKUP.json'] = (modified, utf8.encode(content));
+
+  /// FITNS writing its backup.
+  void fitnsBackup(DateTime modified, String content) =>
+      _files['241226FITNSBACKUP.json'] = (modified, utf8.encode(content));
 
   String? content(String name) {
     final file = _files[name];

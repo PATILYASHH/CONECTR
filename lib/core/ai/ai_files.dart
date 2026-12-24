@@ -5,15 +5,19 @@ import 'package:path_provider/path_provider.dart';
 
 /// The apps that can share with AI apps through CONECTR. Their names are
 /// the folders under `filesDir/` and the `app` column on the server.
+///
+/// Each app's round comes in this order, and one the server refuses ends the
+/// sync: an app newer than some servers goes last.
 enum AiApp {
   xpenc,
   planr,
-  exomaps;
+  exomaps,
+  fitns;
 
   String get label => this == exomaps ? 'ExoMaps' : name.toUpperCase();
 }
 
-/// One answer the user gave in XPENC or PLANR, waiting to go out.
+/// One answer the user gave in an app, waiting to go out.
 class QueuedAnswer {
   const QueuedAnswer(this.file, this.id, this.status, this.result);
   final File file;
@@ -94,8 +98,8 @@ class AiFiles {
     await _writeJson(app, 'uploaded.json', {'updatedAt': updatedAt});
   }
 
-  /// Queues the user's answer to suggestion [id], as the provider does for
-  /// XPENC and PLANR: a Reject from the notification lands here.
+  /// Queues the user's answer to suggestion [id], as the app's provider
+  /// does: a Reject from the notification lands here.
   Future<void> queueAnswer(AiApp app, String id, String status) async {
     final dir = await _dir(app, 'answers');
     final now = DateTime.now().millisecondsSinceEpoch.toString().padLeft(13, '0');

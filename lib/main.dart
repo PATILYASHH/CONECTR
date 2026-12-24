@@ -61,7 +61,7 @@ Future<void> main() async {
   runApp(
     UncontrolledProviderScope(container: container, child: const ConectrApp()),
   );
-  // CONECTR for AI: XPENC's and PLANR's snapshots up, suggestions down.
+  // CONECTR for AI: the apps' snapshots up, suggestions down.
   AiSyncScheduler.start().ignore();
 }
 

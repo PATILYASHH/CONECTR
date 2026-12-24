@@ -88,6 +88,10 @@ class AppNotifications {
           'Open PLANR to take it in — it does by itself, or asks first if '
               'this phone has changes of its own. Backups from this phone '
               'wait until then.',
+        // Restoring replaces everything in FITNS, so it never does by itself.
+        SyncApp.fitns =>
+          'Open FITNS to look at it and restore it. Backups from this phone '
+              'wait until then.',
       },
     );
   }
@@ -139,7 +143,7 @@ class AppNotifications {
         channel: 'ai',
         channelName: 'AI suggestions',
         channelDescription:
-            'Changes an AI app like Claude suggests for XPENC or PLANR',
+            'Changes an AI app like Claude suggests for your apps',
         payload: AiActions.payload(app, id),
         actions: [
           AndroidNotificationAction(
