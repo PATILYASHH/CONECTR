@@ -43,6 +43,7 @@ import {
   type PlanrSnapshot,
   shortDay,
   suggestionsOff,
+  summariseTrips,
   totals,
   transactionSummary,
   type XpencSnapshot,
@@ -928,6 +929,37 @@ Deno.serve(
                     x.trigger === "enter" ? "on arriving within" : "on leaving"
                   } ${metres(x.radiusM)}, ${describeDays(x.repeatDays)}`,
                 })),
+              });
+            }),
+          );
+
+          server.registerTool(
+            "exomaps_trips",
+            {
+              title: "List ExoMaps trips",
+              description:
+                "Trips the user recorded or navigated in ExoMaps: date, how (Car, Motorbike, Cycle, Walk, Ride), distance, moving time, top and average speed, with totals. Numbers only: no routes or places. Only there if the user turned on trip stats in ExoMaps. Dates are YYYY-MM-DD.",
+              inputSchema: z.object({
+                from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+                to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+                mode: z.string().max(20).optional(),
+              }),
+              annotations: READ,
+            },
+            guard(async (a) => {
+              const { s, note } = await exomaps();
+              if (!s.trips) {
+                throw new ToolError(
+                  "ExoMaps isn't sharing trip stats. In ExoMaps: Settings → Share with AI apps → Include trip stats.",
+                );
+              }
+              return text({
+                note,
+                ...summariseTrips(s, {
+                  fromMs: a.from ? Date.parse(a.from) : undefined,
+                  toMs: a.to ? Date.parse(a.to) + 86400000 : undefined,
+                  mode: a.mode,
+                }),
               });
             }),
           );

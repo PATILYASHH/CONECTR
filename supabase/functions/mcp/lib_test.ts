@@ -17,6 +17,7 @@ import {
   money,
   type PlanrSnapshot,
   suggestionsOff,
+  summariseTrips,
   totals,
   transactionSummary,
   type XpencSnapshot,
@@ -284,4 +285,44 @@ Deno.test("distances and days read well", () => {
   assertEquals(describeDays([1, 2, 3, 4, 5]), "Weekdays");
   assertEquals(describeDays([]), "Once");
   assertEquals(describeDays([5, 1]), "Mon, Fri");
+});
+
+Deno.test("trips: numbers only, filtered and totalled", () => {
+  const day = Date.parse("2026-12-24");
+  const withTrips: ExomapsSnapshot = {
+    ...e,
+    trips: [
+      {
+        id: "1",
+        start: day,
+        end: day + 1800000,
+        mode: "Motorbike",
+        distanceM: 12000,
+        movingS: 1200,
+        topKmh: 62,
+        avgKmh: 36,
+      },
+      {
+        id: "2",
+        start: day - 86400000,
+        end: day - 86000000,
+        mode: "Walk",
+        distanceM: 2000,
+        movingS: 1500,
+        topKmh: 6,
+        avgKmh: 5,
+      },
+    ],
+  };
+  const all = summariseTrips(withTrips);
+  assertEquals(all.trips.map((t) => t.id), ["1", "2"]);
+  assertEquals(all.totals.distance, "14 km");
+  assertEquals(all.totals.topKmh, 62);
+  assertEquals(summariseTrips(withTrips, { mode: "walk" }).totals.count, 1);
+  assertEquals(
+    summariseTrips(withTrips, { fromMs: day }).trips[0].date,
+    "2026-12-24",
+  );
+  assertEquals(summariseTrips(e).totals.count, 0);
+  assertEquals(asExomaps(withTrips), withTrips);
 });

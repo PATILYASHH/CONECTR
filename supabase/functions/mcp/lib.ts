@@ -160,13 +160,61 @@ export interface EAlarm {
   note?: string | null;
   placeId?: string | null;
 }
-/** Saved places and location alarms only; never live location. */
+/** A trip's numbers only: no route, start or destination. */
+export interface ETrip {
+  id: string;
+  start: number; // ms
+  end: number; // ms
+  mode: string; // Car, Motorbike, Cycle, Walk or Ride
+  distanceM: number;
+  movingS: number;
+  topKmh: number;
+  avgKmh: number;
+}
+/**
+ * Saved places and location alarms, and trip stats when the user turned
+ * them on in ExoMaps; never live location, routes, sharing or SOS.
+ */
 export interface ExomapsSnapshot {
   format: "exomaps-ai";
   version: 1;
   updatedAt: number;
   places: EPlace[];
   alarms: EAlarm[];
+  trips?: ETrip[];
+}
+
+export interface TripFilter {
+  fromMs?: number;
+  toMs?: number;
+  mode?: string;
+}
+
+/** Trips in a time range (newest first) with their totals. */
+export function summariseTrips(s: ExomapsSnapshot, f: TripFilter = {}) {
+  const mode = f.mode?.trim().toLowerCase();
+  const trips = (s.trips ?? [])
+    .filter((t) => f.fromMs === undefined || t.start >= f.fromMs)
+    .filter((t) => f.toMs === undefined || t.start < f.toMs)
+    .filter((t) => !mode || t.mode.toLowerCase() === mode)
+    .sort((a, b) => b.start - a.start);
+  const distanceM = trips.reduce((a, t) => a + t.distanceM, 0);
+  const movingS = trips.reduce((a, t) => a + t.movingS, 0);
+  return {
+    trips: trips.map((t) => ({
+      ...t,
+      distance: metres(t.distanceM),
+      date: new Date(t.start).toISOString().slice(0, 10),
+    })),
+    totals: {
+      count: trips.length,
+      distance: metres(distanceM),
+      distanceM,
+      movingMinutes: Math.round(movingS / 60),
+      topKmh: trips.reduce((a, t) => Math.max(a, t.topKmh), 0),
+      avgKmh: movingS > 0 ? Math.round(distanceM / movingS * 3.6) : 0,
+    },
+  };
 }
 
 export function asExomaps(data: unknown): ExomapsSnapshot | null {
