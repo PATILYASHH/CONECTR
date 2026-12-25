@@ -33,7 +33,8 @@ Steps marked **Yash** need his own hands or his yes.
 
 1. **Yash:** run the exosynk repo's "CONECTR → Exosynk move" workflow in dry
    run mode and read the counts.
-2. **Yash:** run migration 070 on Exosynk, then the workflow in apply mode.
+2. **Yash:** run migration 070 on Exosynk, with FITNS added (next section),
+   then the workflow in apply mode.
 3. **Yash**, Exosynk dashboard: turn on GitHub sign-in (the GitHub OAuth app
    "XPENC CONECTR" gets Exosynk's callback URL added), add CONECTR's Google
    web client ID to the Google provider, add `conectr://login-callback` to
@@ -51,3 +52,17 @@ Steps marked **Yash** need his own hands or his yes.
 7. **Yash:** reconnect the CONECTR connector in Claude/ChatGPT at the new
    MCP address.
 8. Leave the old CONECTR project as it is for 30 days, as the way back.
+
+## FITNS came after 070
+
+FITNS joined CONECTR after migration 070 was planned. Its database part is
+`supabase/migrations/20261224000004_fitns.sql` here, because the old project
+is still the one in use. Before move day, the exosynk repo's migrations need
+the same three changes:
+
+- `ai_snapshots`, `ai_requests` and `exocloud_backups` accept the app `fitns`.
+- `exocloud_commit_app` and `exocloud_forget_app` take `fitns`.
+- The `exocloud` bucket's upload rule allows 80 files for each account, not 60.
+
+Without them Exosynk turns FITNS's rows away: new ones, and the ones the move
+script copies.
