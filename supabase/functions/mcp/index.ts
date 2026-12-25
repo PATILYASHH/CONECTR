@@ -1169,7 +1169,7 @@ Deno.serve(
             {
               title: "FITNS workouts, walks, rides and weight",
               description:
-                "Recent workouts (sets and volume), activities logged by hand, walks and rides from ExoMaps (numbers only, no routes) and body weight, newest first.",
+                "Recent workouts (sets and volume), activities (walks, runs, bike rides and sport, typed in or logged by the phone itself), trips and body weight, newest first. Trips are the GPS numbers, without the route, of walks and rides recorded in ExoMaps. Recent ones are in activities too, so don't add the two up.",
               inputSchema: z.object({
                 from: day.optional(),
                 to: day.optional(),
@@ -1313,7 +1313,7 @@ Deno.serve(
             {
               title: "Suggest an activity for FITNS",
               description:
-                "Queues a walk, run, swim, game or other activity the user just did, to accept in FITNS. Not for walks and rides already in fitns_training's trips.",
+                "Queues a walk, run, swim, game or other activity the user just did, to accept in FITNS. Walks, runs and bike rides can log themselves there: look at fitns_training first, and don't suggest one it already has.",
               inputSchema: z.object({
                 kind: z.enum(ACTIVITY_KINDS),
                 minutes: z.number().int().min(1).max(1440),
