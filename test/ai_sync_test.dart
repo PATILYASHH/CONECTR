@@ -121,6 +121,53 @@ void main() {
     expect(announced, ['xpenc:r1', 'xpenc:r2']);
   });
 
+  test('a suggestion says which AI app made it, when the server knows', () async {
+    snapshot('fitns', 100);
+    Map<String, dynamic> ate(String id, String? client) => {
+      'id': id,
+      'action': 'add_food',
+      'payload': {'name': 'Ice cream', 'kcal': 210},
+      'summary': 'Add Ice cream',
+      'client_id': client,
+      'created_at': 't1',
+    };
+    api.waiting['fitns'] = [ate('r1', 'c1'), ate('r2', 'c2'), ate('r3', null)];
+    api.names = {'c1': 'Claude'};
+    List<Object?> names() => [
+      for (final r in requests('fitns')['requests'] as List)
+        (r as Map)['clientName'],
+    ];
+    expect(await sync().run(), AiSyncOutcome.synced);
+    expect(names(), ['Claude', null, null]);
+    expect(api.calls, ['put fitns 100', 'pending fitns', 'names']);
+
+    // No name is no reason to fail.
+    api.names = null;
+    expect(await sync().run(), AiSyncOutcome.synced);
+    expect(names(), [null, null, null]);
+
+    // Nothing waiting: nobody to ask about.
+    api.waiting.clear();
+    api.calls.clear();
+    await sync().run();
+    expect(api.calls, ['pending fitns']);
+  });
+
+  test('a server that doesn\'t know FITNS yet still serves the other apps', () async {
+    snapshot('fitns', 100);
+    snapshot('exomaps', 100);
+    api.unknown = 'fitns';
+    api.waiting['exomaps'] = [
+      {'id': 'e1', 'action': 'add_place', 'payload': {}, 'summary': 'x', 'created_at': 't1'},
+    ];
+    final s = sync();
+    expect(await s.run(), AiSyncOutcome.unavailable);
+    expect(s.detail, contains('400'));
+    expect((requests('exomaps')['requests'] as List).single['id'], 'e1');
+    // Tried again next time.
+    expect(await files.uploadedAt(AiApp.fitns), 0);
+  });
+
   test('signed out: each app is told, nothing is sent', () async {
     snapshot('xpenc', 100);
     token = const SignedOut();
@@ -173,6 +220,12 @@ class _FakeApi implements AiApi {
   bool refuseSessionOnce = false;
   bool throwOnPending = false;
 
+  /// AI apps by client id; null can't be read.
+  Map<String, String>? names = {};
+
+  /// An app this server's migrations don't cover.
+  String? unknown;
+
   void _maybeRefuseSession() {
     if (refuseSessionOnce) {
       refuseSessionOnce = false;
@@ -184,6 +237,15 @@ class _FakeApi implements AiApi {
   Future<void> putSnapshot(String token, AiApp app, Map<String, dynamic> data, int updatedAt) async {
     _maybeRefuseSession();
     calls.add('put ${app.name} $updatedAt');
+    if (app.name == unknown) {
+      throw SharedApiException(400, 'violates check constraint "ai_snapshots_app"');
+    }
+  }
+
+  @override
+  Future<Map<String, String>> clientNames(String token) async {
+    calls.add('names');
+    return names ?? (throw SharedApiException(500, 'down'));
   }
 
   @override

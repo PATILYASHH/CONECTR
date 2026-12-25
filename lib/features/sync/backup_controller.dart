@@ -188,10 +188,10 @@ class BackupController extends Notifier<BackupView> {
     return _guard(BackupBusy.pull, () => _service.pull(force: true));
   }
 
-  /// Only opens it. XPENC takes the backup in by itself, PLANR offers it;
-  /// either reports back through its provider (`XpencProvider`,
-  /// `PlanrProvider`), and the card goes once the next sync applies that
-  /// report (or the user taps "I've imported it").
+  /// Only opens it. XPENC takes the backup in by itself, PLANR and FITNS
+  /// offer it; each reports back through its provider (`XpencProvider`,
+  /// `PlanrProvider`, `FitnsProvider`), and the card goes once the next sync
+  /// applies that report (or the user taps "I've imported it").
   Future<void> openApp() => AppLauncher.open(app.packageName);
 
   /// The "I've imported it" button, for the backup the card showed.

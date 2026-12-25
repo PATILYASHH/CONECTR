@@ -38,9 +38,10 @@ class AppCatalog {
   static const fitns = LinkedApp(
     id: 'fitns',
     name: 'FITNS',
-    tagline: 'Fitness app',
+    tagline: 'Workouts and food · gets walks and rides from ExoMaps',
     icon: Icons.fitness_center,
-    available: false,
+    available: true,
+    syncApp: SyncApp.fitns,
   );
 
   static const planr = LinkedApp(

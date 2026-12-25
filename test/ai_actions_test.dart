@@ -10,7 +10,8 @@ void main() {
     final p = AiActions.payload(AiApp.planr, id);
     expect(AiActions.parse(p), (app: AiApp.planr, id: id));
     expect(AiActions.parse('open-xpenc'), isNull);
-    expect(AiActions.parse('ai|fitns|$id'), isNull);
+    expect(AiActions.parse('ai|fitns|$id'), (app: AiApp.fitns, id: id));
+    expect(AiActions.parse('ai|other|$id'), isNull);
     expect(AiActions.parse('ai|xpenc|'), isNull);
     expect(AiActions.parse(null), isNull);
   });

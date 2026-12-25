@@ -96,7 +96,7 @@ class GithubApi {
     String token,
     String repoName, {
     String description =
-        'Backups of your ExoSynk apps (XPENC, PLANR…), a folder each. '
+        'Backups of your ExoSynk apps (XPENC, PLANR, FITNS…), a folder each. '
         'Managed by the Connector app.',
   }) async {
     final res = await http.post(

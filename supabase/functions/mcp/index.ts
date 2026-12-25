@@ -2,9 +2,9 @@
 //
 // The AI signs in through Supabase's OAuth 2.1 server (the user approves it
 // on conectr.exosynk.com/oauth/consent) and every tool runs as that user,
-// so RLS keeps it to their own rows. It reads the snapshots XPENC and PLANR
-// handed CONECTR (`ai_snapshots`) and proposes changes (`ai_requests`) that
-// happen only once the user accepts them on the phone.
+// so RLS keeps it to their own rows. It reads the snapshots XPENC, PLANR,
+// ExoMaps and FITNS handed CONECTR (`ai_snapshots`) and proposes changes
+// (`ai_requests`) that happen only once the user accepts them on the phone.
 //
 // Design: docs/superpowers/specs/2026-12-23-ai-mcp-design.md
 //
@@ -25,11 +25,14 @@ import {
 } from "npm:@modelcontextprotocol/server@2.5.0";
 import { z } from "npm:zod@4.6.7";
 import {
+  ACTIVITY_KINDS,
   age,
   type App,
   asExomaps,
+  asFitns,
   asPlanr,
   asXpenc,
+  checkFoodDay,
   checkPlanrList,
   checkTransaction,
   describeDays,
@@ -38,15 +41,20 @@ import {
   filterPlaces,
   filterReminders,
   filterTransactions,
+  type FitnsSnapshot,
+  foodSummary,
   isDay,
   metres,
   money,
   type PlanrSnapshot,
   shortDay,
   suggestionsOff,
+  summariseDays,
+  summariseFood,
   summariseTrips,
   totals,
   transactionSummary,
+  unknownExercises,
   type XpencSnapshot,
 } from "./lib.ts";
 
@@ -109,12 +117,15 @@ interface Database {
 const VERSION = "0.1.0";
 
 const INSTRUCTIONS =
-  `CONECTR connects you to the user's XPENC (offline money manager), PLANR (offline planner) and ExoMaps (offline maps: saved places and location alarms, never live location).
+  `CONECTR connects you to the user's XPENC (offline money manager), PLANR (offline planner), ExoMaps (offline maps: saved places and location alarms, never live location) and FITNS (offline fitness: food, water, steps, sleep, weight and workouts).
 - Reads come from a snapshot the apps upload through CONECTR; every answer says how old it is.
 - You cannot change anything directly. propose_* tools queue a suggestion that the user accepts or rejects on their phone; say so when you use them, and check list_requests later for the outcome.
+- When the user says what they ate, drank, weighed or trained, queue it with the matching propose_fitns_* tool. Estimate a food's calories and macros yourself if they don't give them.
 - Coordinates are WGS84 lat/lon in degrees; distances in metres.
 - Money is in minor units (paise/cents) in *Minor fields; amount fields are formatted text. Dates are YYYY-MM-DD.
 - Call get_status first if you're unsure what is shared.`;
+
+const APPS: App[] = ["xpenc", "planr", "exomaps", "fitns"];
 
 const NOT_SHARED: Record<App, string> = {
   xpenc:
@@ -123,6 +134,8 @@ const NOT_SHARED: Record<App, string> = {
     'PLANR isn\'t shared with AI yet. In PLANR: Settings → Connected apps → "Share with AI through CONECTR", then open PLANR once.',
   exomaps:
     'ExoMaps isn\'t shared with AI yet. In ExoMaps: Settings → CONECTR → "Share with AI apps", then open ExoMaps once.',
+  fitns:
+    'FITNS isn\'t shared with AI yet. In FITNS: Settings → CONECTR → "AI suggestions", then open FITNS once.',
 };
 
 class ToolError extends Error {}
@@ -226,6 +239,20 @@ Deno.serve(
         return { s, note: got.note.replace("EXOMAPS", "ExoMaps") };
       }
 
+      /** FITNS's snapshot. Suggestions need it too: one switch in FITNS
+       * covers both, and without it the phone isn't fetching them. */
+      async function fitns(): Promise<{ s: FitnsSnapshot; note: string }> {
+        const got = await snapshot("fitns");
+        if (!got) throw new ToolError(NOT_SHARED.fitns);
+        const s = asFitns(got.data);
+        if (!s) {
+          throw new ToolError(
+            "FITNS's snapshot is in a format this server doesn't know. Update CONECTR's server.",
+          );
+        }
+        return { s, note: got.note };
+      }
+
       async function propose(
         app: App,
         action: string,
@@ -296,21 +323,19 @@ Deno.serve(
                 .from("ai_requests")
                 .select("id", { count: "exact", head: true })
                 .eq("status", "pending");
-              const apps = (["xpenc", "planr", "exomaps"] as App[]).map(
-                (app) => {
-                  const s = snaps?.find((r) => r.app === app);
-                  return s
-                    ? {
-                      app,
-                      shared: true,
-                      // Only XPENC can turn them off, and only `false` means off.
-                      canSuggest: s.canSuggest !== false,
-                      dataAsOf: age(Date.parse(s.app_updated_at), now),
-                      at: s.app_updated_at,
-                    }
-                    : { app, shared: false, howToShare: NOT_SHARED[app] };
-                },
-              );
+              const apps = APPS.map((app) => {
+                const s = snaps?.find((r) => r.app === app);
+                return s
+                  ? {
+                    app,
+                    shared: true,
+                    // Only XPENC can turn them off, and only `false` means off.
+                    canSuggest: s.canSuggest !== false,
+                    dataAsOf: age(Date.parse(s.app_updated_at), now),
+                    at: s.app_updated_at,
+                  }
+                  : { app, shared: false, howToShare: NOT_SHARED[app] };
+              });
               return text({ apps, suggestionsWaitingOnPhone: count ?? 0 });
             }),
           );
@@ -1086,6 +1111,298 @@ Deno.serve(
                 "set_alarm_enabled",
                 { id: a.id, enabled: a.change === "on" },
                 `Turn ${a.change} alarm: ${alarm.label}`,
+              );
+            }),
+          );
+
+          // ── FITNS ─────────────────────────────────────────────────────────
+
+          server.registerTool(
+            "fitns_days",
+            {
+              title: "FITNS goals and days",
+              description:
+                "The user's daily goals, and each day's steps, calories eaten, protein, water and sleep for up to the last 30 days, with averages. 0 means nothing was logged, and a goal that's null isn't set. The newest day isn't over yet.",
+              inputSchema: z.object({
+                from: day.optional(),
+                to: day.optional(),
+              }),
+              annotations: READ,
+            },
+            guard(async (a) => {
+              const { s, note } = await fitns();
+              return text({ note, goals: s.goals, ...summariseDays(s, a) });
+            }),
+          );
+
+          server.registerTool(
+            "fitns_food",
+            {
+              title: "FITNS food log",
+              description:
+                "What the user ate in the last two weeks: each food with its meal, serving, calories and macros, newest first, and what each day adds up to.",
+              inputSchema: z.object({
+                from: day.optional(),
+                to: day.optional(),
+                meal: z.enum(["breakfast", "lunch", "dinner", "snacks"])
+                  .optional(),
+                search: z.string().max(80).optional(),
+                limit: z.number().int().min(1).max(600).default(100),
+              }),
+              annotations: READ,
+            },
+            guard(async (a) => {
+              const { s, note } = await fitns();
+              const { foods, perDay } = summariseFood(s, a);
+              return text({
+                note,
+                goals: s.goals,
+                perDay,
+                matched: foods.length,
+                foods: foods.slice(0, a.limit),
+              });
+            }),
+          );
+
+          server.registerTool(
+            "fitns_training",
+            {
+              title: "FITNS workouts, walks, rides and weight",
+              description:
+                "Recent workouts (sets and volume), activities logged by hand, walks and rides from ExoMaps (numbers only, no routes) and body weight, newest first.",
+              inputSchema: z.object({
+                from: day.optional(),
+                to: day.optional(),
+                include: z.array(
+                  z.enum(["workouts", "activities", "trips", "weights"]),
+                ).optional().describe("Leave out for everything"),
+              }),
+              annotations: READ,
+            },
+            guard(async (a) => {
+              const { s, note } = await fitns();
+              const want = new Set(
+                a.include ?? ["workouts", "activities", "trips", "weights"],
+              );
+              const during = <T extends { date: string }>(rows: T[] = []) =>
+                rows.filter((r) =>
+                  (!a.from || r.date >= a.from) && (!a.to || r.date <= a.to)
+                );
+              return text({
+                note,
+                trainingDaysPerWeekGoal: s.goals.trainingDaysPerWeek ?? null,
+                ...(want.has("workouts") && { workouts: during(s.workouts) }),
+                ...(want.has("activities") &&
+                  { activities: during(s.activities) }),
+                ...(want.has("trips") && { trips: during(s.trips) }),
+                ...(want.has("weights") && {
+                  weights: during(s.weights),
+                  weightGoal: s.goals.weight ?? null,
+                  targetWeightKg: s.goals.targetWeightKg ?? null,
+                }),
+              });
+            }),
+          );
+
+          server.registerTool(
+            "fitns_routines",
+            {
+              title: "FITNS routines and exercise names",
+              description:
+                "The user's routines, and the exercises FITNS knows. A routine you propose must use these names.",
+              inputSchema: z.object({
+                search: z.string().max(80).optional().describe(
+                  'Only exercises with this in the name, e.g. "squat"',
+                ),
+              }),
+              annotations: READ,
+            },
+            guard(async (a) => {
+              const { s, note } = await fitns();
+              const q = a.search?.trim().toLowerCase();
+              return text({
+                note,
+                routines: s.routines ?? [],
+                exercises: (s.exercises ?? []).filter((n) =>
+                  !q || n.toLowerCase().includes(q)
+                ),
+              });
+            }),
+          );
+
+          server.registerTool(
+            "propose_fitns_food",
+            {
+              title: "Suggest a food for the FITNS log",
+              description:
+                "Queues something the user ate for their food log, to accept in FITNS. Use it whenever they say so (\"I had an ice cream\"). One call per food; a dish is one food. Estimate calories and macros for the amount they had if they don't know them, and tell them it's an estimate.",
+              inputSchema: z.object({
+                name: z.string().trim().min(1).max(80),
+                kcal: z.number().min(0).max(5000).describe(
+                  "For the whole amount eaten",
+                ),
+                proteinG: z.number().min(0).max(500).optional(),
+                carbsG: z.number().min(0).max(1000).optional(),
+                fatG: z.number().min(0).max(500).optional(),
+                serving: z.string().trim().max(40).optional().describe(
+                  'How much, e.g. "2 scoops" or "150 g"',
+                ),
+                meal: z.enum(["breakfast", "lunch", "dinner", "snacks"])
+                  .optional().describe("Leave out to go by the time of day"),
+                date: day.optional().describe(
+                  "Leave out for today; at most 7 days back",
+                ),
+              }),
+              annotations: PROPOSE,
+            },
+            guard(async (a) => {
+              await fitns();
+              const bad = checkFoodDay(a.date, now);
+              if (bad) throw new ToolError(bad);
+              return await propose("fitns", "add_food", a, foodSummary(a));
+            }),
+          );
+
+          server.registerTool(
+            "propose_fitns_water",
+            {
+              title: "Suggest water for the FITNS log",
+              description:
+                "Queues water the user drank just now, to accept in FITNS. A glass is about 250 ml.",
+              inputSchema: z.object({ ml: z.number().int().min(10).max(5000) }),
+              annotations: PROPOSE,
+            },
+            guard(async (a) => {
+              await fitns();
+              return await propose(
+                "fitns",
+                "add_water",
+                { ml: a.ml },
+                `Add ${a.ml} ml of water`,
+              );
+            }),
+          );
+
+          server.registerTool(
+            "propose_fitns_weight",
+            {
+              title: "Suggest a body weight for FITNS",
+              description:
+                "Queues a weight the user just measured, to accept in FITNS.",
+              inputSchema: z.object({
+                kg: z.number().min(25).max(350).describe(
+                  "Kilograms: 1 lb is 0.4536 kg",
+                ),
+              }),
+              annotations: PROPOSE,
+            },
+            guard(async (a) => {
+              await fitns();
+              const kg = Math.round(a.kg * 10) / 10;
+              return await propose(
+                "fitns",
+                "add_weight",
+                { kg },
+                `Add your weight: ${kg} kg`,
+              );
+            }),
+          );
+
+          server.registerTool(
+            "propose_fitns_activity",
+            {
+              title: "Suggest an activity for FITNS",
+              description:
+                "Queues a walk, run, swim, game or other activity the user just did, to accept in FITNS. Not for walks and rides already in fitns_training's trips.",
+              inputSchema: z.object({
+                kind: z.enum(ACTIVITY_KINDS),
+                minutes: z.number().int().min(1).max(1440),
+                kcal: z.number().int().min(0).max(10000).optional().describe(
+                  "Only if they know it; FITNS works it out from their weight",
+                ),
+                distanceM: z.number().int().min(0).max(500000).optional(),
+              }),
+              annotations: PROPOSE,
+            },
+            guard(async (a) => {
+              await fitns();
+              return await propose(
+                "fitns",
+                "add_activity",
+                a,
+                `Add ${a.kind}, ${a.minutes} min${
+                  a.distanceM ? `, ${metres(a.distanceM)}` : ""
+                }`,
+              );
+            }),
+          );
+
+          server.registerTool(
+            "propose_fitns_routine",
+            {
+              title: "Suggest a workout routine for FITNS",
+              description:
+                "Queues a routine the user can start in FITNS once they accept it. Exercise names must be FITNS's own: look them up with fitns_routines.",
+              inputSchema: z.object({
+                name: z.string().trim().min(1).max(60),
+                exercises: z.array(z.object({
+                  name: z.string().trim().min(1).max(80),
+                  sets: z.number().int().min(1).max(20).default(3),
+                  reps: z.number().int().min(1).max(200).optional().describe(
+                    "Leave out for exercises done for time",
+                  ),
+                  restSeconds: z.number().int().min(0).max(900).optional(),
+                })).min(1).max(30),
+              }),
+              annotations: PROPOSE,
+            },
+            guard(async (a) => {
+              const { s } = await fitns();
+              const unknown = unknownExercises(
+                s,
+                a.exercises.map((e) => e.name),
+              );
+              if (unknown.length) {
+                throw new ToolError(
+                  "FITNS doesn't have these exercises, so nothing was queued. " +
+                    unknown.map((u) =>
+                      `"${u.name}"${
+                        u.didYouMean.length
+                          ? ` (close: ${u.didYouMean.join(", ")})`
+                          : ""
+                      }`
+                    ).join("; ") +
+                    ". Use the names from fitns_routines.",
+                );
+              }
+              const n = a.exercises.length;
+              return await propose(
+                "fitns",
+                "add_routine",
+                a,
+                `New routine: ${a.name}, ${n} exercise${n === 1 ? "" : "s"}`,
+              );
+            }),
+          );
+
+          server.registerTool(
+            "propose_fitns_tip",
+            {
+              title: "Send advice to the FITNS home screen",
+              description:
+                "Queues one short piece of advice for the FITNS home screen: what to eat next, or whether to train or rest. Read fitns_days first so it fits their day. Practical and kind; no medical advice.",
+              inputSchema: z.object({
+                text: z.string().trim().min(3).max(240),
+              }),
+              annotations: PROPOSE,
+            },
+            guard(async (a) => {
+              await fitns();
+              return await propose(
+                "fitns",
+                "add_tip",
+                { text: a.text },
+                `Tip: ${a.text}`,
               );
             }),
           );

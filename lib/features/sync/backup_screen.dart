@@ -541,6 +541,9 @@ String _howToImport(SyncApp app) => switch (app) {
   SyncApp.planr =>
     'Open PLANR and it takes it in by itself — or asks first, if this '
         'phone has changes of its own.',
+  SyncApp.fitns =>
+    'Open FITNS: it waits on Today, and restoring it replaces everything in '
+        'FITNS on this phone.',
 };
 
 class _FactTile extends StatelessWidget {

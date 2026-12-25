@@ -70,8 +70,8 @@ class ConnectionsScreen extends ConsumerWidget {
                       leading: const Icon(Icons.auto_awesome_outlined),
                       title: const Text('Connect Claude, ChatGPT & more'),
                       subtitle: const Text(
-                        'Let AI apps read what XPENC and PLANR share, and '
-                        'suggest entries you approve',
+                        'Let AI apps read what your apps share, and suggest '
+                        'entries you approve',
                       ),
                       trailing: const Icon(Icons.chevron_right),
                       onTap: () => Navigator.of(context).push(

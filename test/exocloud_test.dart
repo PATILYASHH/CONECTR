@@ -5,6 +5,7 @@ import 'package:conectr/core/apps/sync_app.dart';
 import 'package:conectr/core/backup/backup_meta.dart';
 import 'package:conectr/core/backup/backup_store.dart';
 import 'package:conectr/core/backup/git_blob_sha.dart';
+import 'package:conectr/core/backup/sync_errors.dart';
 import 'package:conectr/core/exocloud/exocloud_api.dart';
 import 'package:conectr/core/exocloud/exocloud_backup_store.dart';
 import 'package:conectr/core/exocloud/exocloud_crypto.dart';
@@ -12,6 +13,8 @@ import 'package:conectr/core/shared/session_tokens.dart';
 import 'package:conectr/core/storage/secure_store.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 
 void main() {
   group('ExoCloudCrypto', () {
@@ -153,6 +156,41 @@ void main() {
         ),
       );
     });
+  });
+
+  test('a server that doesn\'t know FITNS yet says so in words', () async {
+    final sent = <String>[];
+    final api = ExoCloudApi(
+      client: MockClient((request) async {
+        sent.add(request.url.path);
+        return http.Response(
+          '{"code":"P0001","message":"exocloud_bad_app"}',
+          400,
+        );
+      }),
+    );
+    await expectLater(
+      api.commit(
+        'token',
+        app: SyncApp.fitns,
+        objectPath: 'user-1/fitns/a.exc',
+        replacingId: null,
+        sizeBytes: 1,
+        deviceId: 'me',
+        deviceName: 'me',
+        backupModifiedAt: DateTime.utc(2026, 12, 24),
+        sourceFile: '241226FITNSBACKUP.json',
+        contentSha: 'sha',
+      ),
+      throwsA(
+        isA<SyncSetupException>().having(
+          (e) => '$e',
+          'message',
+          contains('FITNS'),
+        ),
+      ),
+    );
+    expect(sent.single, endsWith('/rpc/exocloud_commit_app'));
   });
 }
 

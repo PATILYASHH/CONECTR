@@ -1,10 +1,11 @@
-// Pure helpers for the `mcp` function: the snapshot shapes XPENC and PLANR
-// hand CONECTR, and the filtering, totals and wording the tools answer with.
+// Pure helpers for the `mcp` function: the snapshot shapes XPENC, PLANR,
+// ExoMaps and FITNS hand CONECTR, and the filtering, totals and wording the
+// tools answer with.
 // No I/O here, so lib_test.ts covers it without a server.
 //
 // Snapshot formats: docs/superpowers/specs/2026-12-23-ai-mcp-design.md.
 
-export type App = "xpenc" | "planr" | "exomaps";
+export type App = "xpenc" | "planr" | "exomaps" | "fitns";
 
 // ── XPENC ──────────────────────────────────────────────────────────────────
 
@@ -288,6 +289,244 @@ export function metres(m: number): string {
     ? `${Math.round(m)} m`
     : `${(m / 1000).toFixed(1).replace(/\.0$/, "")} km`;
 }
+
+// ── FITNS ──────────────────────────────────────────────────────────────────
+
+/** One day in numbers. A 0 means nothing was logged, not that it was nothing. */
+export interface FDay {
+  date: string;
+  steps: number;
+  kcal: number;
+  proteinG: number;
+  waterMl: number;
+  sleepMinutes?: number; // the night that ended that day
+}
+export interface FFood {
+  date: string;
+  meal: string; // breakfast, lunch, dinner or snacks
+  name: string;
+  serving?: string | null;
+  servings?: number | null;
+  kcal: number;
+  proteinG: number;
+  carbsG: number;
+  fatG: number;
+}
+export interface FGoals {
+  kcal?: number | null;
+  proteinG?: number | null;
+  carbsG?: number | null;
+  fatG?: number | null;
+  waterMl?: number | null;
+  steps?: number | null;
+  trainingDaysPerWeek?: number | null;
+  weight?: string | null; // lose, maintain or gain
+  targetWeightKg?: number | null;
+  diet?: string | null;
+}
+/**
+ * Goals, the last 30 days in numbers, two weeks of food, and recent training
+ * and weight; never photos, period dates, notes or where anybody went.
+ */
+export interface FitnsSnapshot {
+  format: "fitns-ai";
+  version: 1;
+  updatedAt: number;
+  goals: FGoals;
+  days: FDay[]; // newest first; the first is the day it was built
+  foodLog: FFood[];
+  workouts?: {
+    date: string;
+    name: string;
+    minutes: number;
+    exercises: number;
+    sets: number;
+    volumeKg?: number | null;
+  }[];
+  activities?: {
+    date: string;
+    kind: string;
+    minutes: number;
+    kcal: number;
+    distanceM?: number | null;
+  }[];
+  /** Walks and rides from ExoMaps: numbers only, no route. */
+  trips?: {
+    date: string;
+    kind: string;
+    distanceM: number;
+    movingS: number;
+    topKmh: number;
+  }[];
+  weights?: { date: string; kg: number }[];
+  routines?: { name: string; exercises: string[] }[];
+  /** Every exercise FITNS knows, by the name a routine must use. */
+  exercises?: string[];
+}
+
+export function asFitns(data: unknown): FitnsSnapshot | null {
+  const d = data as FitnsSnapshot | null;
+  if (
+    !d || d.format !== "fitns-ai" || d.version !== 1 ||
+    typeof d.goals !== "object" || d.goals === null ||
+    !Array.isArray(d.days) || !Array.isArray(d.foodLog)
+  ) return null;
+  return d;
+}
+
+export interface DayRange {
+  from?: string;
+  to?: string;
+}
+const inRange = (date: string, r: DayRange) =>
+  (!r.from || date >= r.from) && (!r.to || date <= r.to);
+
+/** The mean of [values] over the days that have one, or null. */
+function mean(values: (number | undefined)[]): number | null {
+  const known = values.filter((v): v is number => !!v);
+  if (!known.length) return null;
+  return Math.round(known.reduce((a, b) => a + b, 0) / known.length);
+}
+
+/**
+ * Days in a range, newest first, with the average of each number over the
+ * days that have one. The day the snapshot was built isn't over yet, so it
+ * doesn't count toward the averages.
+ */
+export function summariseDays(s: FitnsSnapshot, r: DayRange = {}) {
+  const days = s.days.filter((d) => inRange(d.date, r));
+  const over = days.filter((d) => d.date !== s.days[0]?.date);
+  return {
+    days,
+    averages: {
+      steps: mean(over.map((d) => d.steps)),
+      kcal: mean(over.map((d) => d.kcal)),
+      proteinG: mean(over.map((d) => d.proteinG)),
+      waterMl: mean(over.map((d) => d.waterMl)),
+      sleepMinutes: mean(over.map((d) => d.sleepMinutes)),
+    },
+  };
+}
+
+export interface FoodFilter extends DayRange {
+  meal?: string;
+  search?: string;
+}
+
+/** Foods matching [f], as logged, with what each day of them adds up to. */
+export function summariseFood(s: FitnsSnapshot, f: FoodFilter = {}) {
+  const q = f.search?.trim().toLowerCase();
+  const foods = s.foodLog.filter((x) =>
+    inRange(x.date, f) && (!f.meal || x.meal === f.meal) &&
+    (!q || x.name.toLowerCase().includes(q))
+  );
+  const days = new Map<
+    string,
+    { kcal: number; proteinG: number; carbsG: number; fatG: number }
+  >();
+  for (const x of foods) {
+    const d = days.get(x.date) ?? { kcal: 0, proteinG: 0, carbsG: 0, fatG: 0 };
+    d.kcal += x.kcal;
+    d.proteinG += x.proteinG;
+    d.carbsG += x.carbsG;
+    d.fatG += x.fatG;
+    days.set(x.date, d);
+  }
+  const g = (n: number) => Math.round(n * 10) / 10;
+  return {
+    foods,
+    perDay: [...days.entries()]
+      .sort(([a], [b]) => b.localeCompare(a))
+      .map(([date, d]) => ({
+        date,
+        kcal: d.kcal,
+        proteinG: g(d.proteinG),
+        carbsG: g(d.carbsG),
+        fatG: g(d.fatG),
+      })),
+  };
+}
+
+/**
+ * Checks the day a food is for; the reason, or null. FITNS logs up to a week
+ * back. This clock is UTC, so a day either side of that is left to FITNS.
+ */
+export function checkFoodDay(
+  date: string | undefined,
+  nowMs: number,
+): string | null {
+  if (date === undefined) return null;
+  if (!isDay(date)) return `date must be YYYY-MM-DD, got "${date}"`;
+  const ago = Math.floor(nowMs / 86400000) -
+    Date.parse(`${date}T00:00:00Z`) / 86400000;
+  if (ago < -1) return "that day hasn't happened yet";
+  if (ago > 8) return "FITNS only takes food from the last 7 days";
+  return null;
+}
+
+const words = (name: string) => name.toLowerCase().match(/[a-z0-9]+/g) ?? [];
+
+/**
+ * Exercises of a proposed routine that FITNS doesn't know, each with the
+ * closest names it does. FITNS matches the whole name, in any case, and
+ * leaves out what it can't match.
+ */
+export function unknownExercises(
+  s: FitnsSnapshot,
+  names: string[],
+): { name: string; didYouMean: string[] }[] {
+  const all = s.exercises ?? [];
+  if (!all.length) return []; // Nothing to check against; FITNS will.
+  const known = new Set(all.map((n) => n.trim().toLowerCase()));
+  return names
+    .filter((n) => !known.has(n.trim().toLowerCase()))
+    .map((name) => {
+      const want = new Set(words(name));
+      const close = all
+        .map((n) => {
+          const has = words(n);
+          const shared = has.filter((w) => want.has(w)).length;
+          return { n, score: shared / Math.max(has.length, want.size) };
+        })
+        .filter((c) => c.score > 0)
+        .sort((a, b) => b.score - a.score);
+      return { name, didYouMean: close.slice(0, 4).map((c) => c.n) };
+    });
+}
+
+/** The line the phone shows for a proposed food: "Add ice cream (1 cup),
+ * 207 kcal, to lunch on 20 Dec". */
+export function foodSummary(p: {
+  name: string;
+  kcal: number;
+  serving?: string;
+  meal?: string;
+  date?: string;
+}): string {
+  const what = `Add ${p.name}${p.serving ? ` (${p.serving})` : ""}, ${
+    Math.round(p.kcal)
+  } kcal`;
+  const where = p.meal ? `, to ${p.meal}` : "";
+  return `${what}${where}${p.date ? ` on ${shortDay(p.date)}` : ""}`;
+}
+
+/** The activities FITNS can log, by its own names for them. */
+export const ACTIVITY_KINDS = [
+  "running",
+  "walking",
+  "cycling",
+  "swimming",
+  "skipping",
+  "hiit",
+  "sports",
+  "badminton",
+  "dancing",
+  "hiking",
+  "yoga",
+  "freestyle",
+  "breathing",
+  "other",
+] as const;
 
 // ── Money and dates ────────────────────────────────────────────────────────
 

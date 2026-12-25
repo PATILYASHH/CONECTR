@@ -9,7 +9,7 @@ import 'ai_sync.dart';
 
 /// Accept and Reject on an AI suggestion's notification.
 ///
-/// * Accept opens XPENC or PLANR on that suggestion with a one-time token
+/// * Accept opens the app on that suggestion with a one-time token
 ///   (MainActivity, `AiHandoff.issueAcceptToken`). The app applies it with
 ///   its own checks after confirming the token with CONECTR's provider.
 ///   CONECTR can't write into their data itself.

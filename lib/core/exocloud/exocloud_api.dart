@@ -169,6 +169,10 @@ class ExoCloudApi {
     if (res.statusCode >= 400 && res.body.contains('exocloud_conflict')) {
       throw const BackupConflictException();
     }
+    // A server from before it knew this app.
+    if (res.statusCode >= 400 && res.body.contains('exocloud_bad_app')) {
+      throw notReadyFor(app);
+    }
     _throwIfError(res);
     final json = jsonDecode(res.body) as Map<String, dynamic>;
     return (

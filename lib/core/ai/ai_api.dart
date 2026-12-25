@@ -105,6 +105,25 @@ class AiApi {
     return (jsonDecode(res.body) as List).cast<Map<String, dynamic>>();
   }
 
+  /// The AI apps the user allowed, by client id: `{'…': 'Claude'}` — what
+  /// the consent page lists (`website/oauth/consent.html`).
+  Future<Map<String, String>> clientNames(String token) async {
+    final res = await _client
+        .get(
+          Uri.parse('${AppConfig.supabaseUrl}/auth/v1/user/oauth/grants'),
+          headers: _headers(token),
+        )
+        .timeout(const Duration(seconds: 15));
+    _check(res);
+    return {
+      for (final grant in jsonDecode(res.body) as List)
+        if (grant case {
+          'client': {'id': final String id, 'name': final String name},
+        } when name.trim().isNotEmpty)
+          id: name.trim(),
+    };
+  }
+
   static void _check(http.Response res) {
     if (res.statusCode == 401) throw SessionRefusedException();
     if (res.statusCode < 200 || res.statusCode >= 300) {

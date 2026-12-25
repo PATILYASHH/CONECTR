@@ -27,8 +27,8 @@ const _taskName = 'connector-auto-sync';
 const sharedSyncTask = 'connector-shared-sync';
 const _sharedPeriodicTask = 'connector-shared-periodic';
 
-/// CONECTR for AI: right away whenever XPENC or PLANR hands over a snapshot
-/// or an answer (`AiHandoff.kt` enqueues this name — keep them the same),
+/// CONECTR for AI: right away whenever an app hands over a snapshot or an
+/// answer (`AiHandoff.kt` enqueues this name — keep them the same),
 /// and every 15 minutes while an app shares, for new suggestions.
 const aiSyncTask = 'connector-ai-sync';
 const _aiPeriodicTask = 'connector-ai-periodic';
@@ -196,8 +196,8 @@ class SharedSyncScheduler {
   }
 }
 
-/// Keeps the AI job in step: on while XPENC or PLANR shares with AI apps
-/// (or just stopped, so the server's copy still goes), off otherwise.
+/// Keeps the AI job in step: on while an app shares with AI apps (or just
+/// stopped, so the server's copy still goes), off otherwise.
 class AiSyncScheduler {
   /// From the app: one round now, then the periodic job if it's needed.
   static Future<void> start({AiFiles? files}) async {

@@ -41,7 +41,7 @@ final aiLastSyncProvider =
     );
 
 /// "AI apps": how to connect Claude, ChatGPT and other AI apps to CONECTR's
-/// MCP server, what XPENC and PLANR share with them, and who has access.
+/// MCP server, what the user's apps share with them, and who has access.
 class AiConnectScreen extends ConsumerStatefulWidget {
   const AiConnectScreen({super.key});
 
@@ -109,10 +109,10 @@ class _AiConnectScreenState extends ConsumerState<AiConnectScreen> {
                   padding: const EdgeInsets.symmetric(horizontal: 4),
                   child: Text(
                     'Connect Claude, ChatGPT or another AI app to CONECTR. It '
-                    'can then read what XPENC and PLANR share, answer '
-                    'questions about your money and plans, and suggest '
-                    'entries and reminders. Nothing changes in your apps '
-                    'until you accept a suggestion there.',
+                    'can then read what your apps share, answer questions '
+                    'about your money, plans and training, and suggest '
+                    'entries, reminders and meals. Nothing changes in your '
+                    'apps until you accept a suggestion.',
                     style: theme.textTheme.bodyMedium?.copyWith(color: muted),
                   ),
                 ),
@@ -160,6 +160,11 @@ class _AiConnectScreenState extends ConsumerState<AiConnectScreen> {
                       name: 'ExoMaps',
                       where: 'Settings → CONECTR → Share with AI apps',
                       state: states?[AiApp.exomaps],
+                    ),
+                    _AppTile(
+                      name: 'FITNS',
+                      where: 'Settings → CONECTR → AI suggestions',
+                      state: states?[AiApp.fitns],
                     ),
                   ],
                 ),
@@ -220,12 +225,13 @@ class _AiConnectScreenState extends ConsumerState<AiConnectScreen> {
                     ListTile(
                       leading: const Icon(Icons.notifications_outlined),
                       title: const Text(
-                        'Try "How much did I spend on food this month?" or '
-                        '"Remind me to call the bank on Friday".',
+                        'Try "How much did I spend on food this month?", '
+                        '"Remind me to call the bank on Friday" or "I just '
+                        'had an ice cream".',
                       ),
                       subtitle: const Text(
-                        'Suggestions arrive here as a notification. Accept '
-                        'them in XPENC or PLANR.',
+                        'Suggestions arrive as a notification. Accept them '
+                        'there, or in the app they are for.',
                       ),
                     ),
                     ListTile(
@@ -255,7 +261,7 @@ class _AiConnectScreenState extends ConsumerState<AiConnectScreen> {
                       title: const Text('AI apps you allowed'),
                       subtitle: const Text(
                         'See them and remove access. Turning sharing off in '
-                        'XPENC or PLANR deletes the copy AI apps read.',
+                        'an app deletes the copy AI apps read.',
                       ),
                       trailing: const Icon(Icons.open_in_new, size: 20),
                       onTap: () => launchUrl(
