@@ -85,6 +85,33 @@ class AiApi {
     _check(res);
   }
 
+  /// Queues a suggestion from this phone (an NFCC tag tap) under its own
+  /// [id], so sending it again can't make a second one: the server answers
+  /// a repeat with 409.
+  Future<void> propose(
+    String token, {
+    required String id,
+    required AiApp app,
+    required String action,
+    required Map<String, dynamic> payload,
+    required String summary,
+  }) async {
+    final res = await _client
+        .post(
+          Uri.parse('$_base/ai_requests'),
+          headers: _headers(token, prefer: 'return=minimal'),
+          body: jsonEncode({
+            'id': id,
+            'app': app.name,
+            'action': action,
+            'payload': payload,
+            'summary': summary,
+          }),
+        )
+        .timeout(const Duration(seconds: 30));
+    _check(res);
+  }
+
   /// Suggestions for [app] still waiting, oldest first.
   Future<List<Map<String, dynamic>>> pending(String token, AiApp app) async {
     final res = await _client

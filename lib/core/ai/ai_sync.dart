@@ -91,6 +91,15 @@ class AiSync {
       for (final app in AiApp.values)
         if (await _files.inUse(app)) app,
     ];
+    // An NFCC tap for an app that stopped sharing can't reach it any more.
+    final taps = <NfccTap>[];
+    for (final tap in await _files.nfccOutbox()) {
+      if (apps.contains(tap.app)) {
+        taps.add(tap);
+      } else {
+        await _files.done(tap.file);
+      }
+    }
     if (apps.isEmpty) return AiSyncOutcome.idle;
 
     final first = await _tokens();
@@ -107,6 +116,18 @@ class AiSync {
     HaveToken token = first;
     try {
       SharedApiException? notYet;
+      // NFCC's taps first, so this round already brings them to the apps.
+      try {
+        notYet = await _sendTaps(token, taps);
+      } on SessionRefusedException {
+        final fresh = await _tokens();
+        if (fresh is! HaveToken) {
+          detail = 'no fresh sign-in token';
+          return AiSyncOutcome.unavailable;
+        }
+        token = fresh;
+        notYet = await _sendTaps(token, taps);
+      }
       for (final app in apps) {
         try {
           final failed = await _app(token, app);
@@ -142,6 +163,45 @@ class AiSync {
       detail = 'the server said ${e.statusCode} ${e.message}';
       return AiSyncOutcome.unavailable;
     }
+  }
+
+  /// Sends NFCC's taps as suggestions, oldest first. Returns one the server
+  /// couldn't take yet (it stays queued, as do the ones after a full inbox).
+  Future<SharedApiException?> _sendTaps(
+    HaveToken token,
+    List<NfccTap> taps,
+  ) async {
+    SharedApiException? notYet;
+    for (final tap in taps) {
+      if (!tap.file.existsSync()) continue; // Sent by the run before a retry.
+      try {
+        await _api.propose(
+          token.accessToken,
+          id: tap.id,
+          app: tap.app,
+          action: tap.action,
+          payload: tap.payload,
+          summary: tap.summary,
+        );
+      } on SharedApiException catch (e) {
+        if (e.message.contains('ai_requests_full')) {
+          // 50 waiting already: it goes once the user answers some.
+          notYet ??= e;
+          continue;
+        }
+        if (e.statusCode == 409) {
+          // Already there: an earlier round sent it and didn't get to say so.
+        } else if (e.permanent) {
+          detail ??=
+              'the server refused an NFCC tap (${e.statusCode} ${e.message})';
+        } else {
+          notYet ??= e;
+          continue;
+        }
+      }
+      await _files.done(tap.file);
+    }
+    return notYet;
   }
 
   /// One app's round. Returns an answer the server couldn't take yet (it

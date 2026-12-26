@@ -28,6 +28,26 @@ class QueuedAnswer {
   final Map<String, dynamic>? result;
 }
 
+/// One NFC tag tap from NFCC, to send as a suggestion for [app].
+class NfccTap {
+  const NfccTap(
+    this.file,
+    this.id,
+    this.app,
+    this.action,
+    this.payload,
+    this.summary,
+  );
+  final File file;
+
+  /// Chosen on the phone, so a tap sent twice is still one suggestion.
+  final String id;
+  final AiApp app;
+  final String action;
+  final Map<String, dynamic> payload;
+  final String summary;
+}
+
 /// Connector's half of the CONECTR-for-AI hand-off — files in
 /// `filesDir/<app>/ai/`, also read and written by `AiHandoff.kt`:
 ///
@@ -152,6 +172,51 @@ class AiFiles {
     } on FileSystemException {
       // Already gone.
     }
+  }
+
+  /// Taps from NFCC waiting to go out as suggestions, oldest first —
+  /// `filesDir/nfcc/outbox/`, written by `NfccProvider.kt`, each already
+  /// checked there. Unreadable ones are deleted: there's nothing to send.
+  Future<List<NfccTap>> nfccOutbox() async {
+    final dir = Directory('${(await _root()).path}/nfcc/outbox');
+    if (!dir.existsSync()) return const [];
+    final files = [
+      for (final e in dir.listSync())
+        if (e is File && e.path.endsWith('.json')) e,
+    ]..sort((a, b) => a.path.compareTo(b.path));
+    final out = <NfccTap>[];
+    for (final f in files) {
+      try {
+        final j = jsonDecode(await f.readAsString());
+        if (j is Map<String, dynamic> &&
+            j['id'] is String &&
+            j['app'] is String &&
+            j['action'] is String &&
+            j['payload'] is Map<String, dynamic> &&
+            j['summary'] is String) {
+          final app = AiApp.values.asNameMap()[j['app']];
+          if (app != null) {
+            out.add(
+              NfccTap(
+                f,
+                j['id'] as String,
+                app,
+                j['action'] as String,
+                j['payload'] as Map<String, dynamic>,
+                j['summary'] as String,
+              ),
+            );
+            continue;
+          }
+        }
+      } on FormatException {
+        // Falls through to delete.
+      } on FileSystemException {
+        continue; // Gone meanwhile.
+      }
+      await done(f);
+    }
+    return out;
   }
 
   /// How the last round of CONECTR for AI ended, in words, and when (ms):
