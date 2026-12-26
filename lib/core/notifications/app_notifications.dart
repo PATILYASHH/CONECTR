@@ -136,8 +136,7 @@ class AppNotifications {
   /// it; Reject answers it from here. Nothing changes until one is tapped.
   static Future<void> aiSuggestion(AiApp app, String id, String summary) =>
       _show(
-        // One per suggestion.
-        200000 + id.hashCode.abs() % 100000,
+        _suggestionId(id),
         'AI suggestion for ${app.label}',
         summary,
         channel: 'ai',
@@ -154,6 +153,15 @@ class AppNotifications {
           AndroidNotificationAction(AiActions.rejectAction, 'Reject'),
         ],
       );
+
+  /// It waits no more: answered in the app, or taken back by the AI app.
+  static Future<void> aiSuggestionGone(String id) async {
+    await _init();
+    await _plugin.cancel(id: _suggestionId(id));
+  }
+
+  /// One notification per suggestion.
+  static int _suggestionId(String id) => 200000 + id.hashCode.abs() % 100000;
 
   static String _money(int minor, String currency) {
     try {

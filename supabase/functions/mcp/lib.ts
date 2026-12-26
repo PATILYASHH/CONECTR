@@ -192,6 +192,10 @@ export interface PlanrSnapshot {
     devices?: { name: string; playsSound: boolean }[];
     devicesWhy?: string;
     networks?: string[];
+    /** Those that tell PLANR when they are tapped, through ORBTR. */
+    tags?: { ready: boolean; why?: string; names?: string[] };
+    /** What ORBTR can do on a computer. */
+    computer?: { ready: boolean; why?: string };
   };
   notes?: PNote[];
 }

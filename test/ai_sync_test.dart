@@ -15,6 +15,7 @@ void main() {
   late AiFiles files;
   late _FakeApi api;
   late List<String> announced;
+  late List<String> withdrawn;
   TokenResult token = const HaveToken('access', 'me');
 
   AiSync sync() => AiSync(
@@ -22,6 +23,7 @@ void main() {
     files: files,
     tokens: () async => token,
     announce: (app, id, summary) async => announced.add('${app.name}:$id'),
+    withdraw: (id) async => withdrawn.add(id),
   );
 
   File file(String path) => File('${root.path}/$path')..parent.createSync(recursive: true);
@@ -37,6 +39,7 @@ void main() {
     files = AiFiles(() async => root);
     api = _FakeApi();
     announced = [];
+    withdrawn = [];
     token = const HaveToken('access', 'me');
   });
 
@@ -119,6 +122,147 @@ void main() {
     api.waiting['xpenc']!.add({'id': 'r2', 'action': 'add_reminder', 'payload': {}, 'summary': 'x', 'created_at': 't2'});
     await sync().run();
     expect(announced, ['xpenc:r1', 'xpenc:r2']);
+  });
+
+  test('a notification goes once its suggestion waits no more', () async {
+    snapshot('xpenc', 100);
+    Map<String, dynamic> spent(String id) =>
+        {'id': id, 'action': 'add_transaction', 'payload': {}, 'summary': id, 'created_at': 't1'};
+    api.waiting['xpenc'] = [spent('r1'), spent('r2')];
+    await sync().run();
+    expect(withdrawn, isEmpty);
+
+    api.waiting['xpenc'] = [spent('r2')]; // Accepted in XPENC, say.
+    await sync().run();
+    expect(withdrawn, ['r1']);
+    await sync().run();
+    expect(withdrawn, ['r1']);
+  });
+
+  group('what the app may do without asking', () {
+    var now = DateTime(2026, 12, 26, 9);
+
+    Future<void> round() => AiSync(
+      api: api,
+      files: files,
+      tokens: () async => token,
+      announce: (app, id, summary) async => announced.add('${app.name}:$id'),
+      withdraw: (id) async => withdrawn.add(id),
+      now: () => now,
+    ).run();
+
+    Map<String, dynamic> suggested(String id, String action) => {
+      'id': id,
+      'action': action,
+      'payload': <String, dynamic>{},
+      'summary': id,
+      'created_at': 't1',
+    };
+
+    setUp(() {
+      now = DateTime(2026, 12, 26, 9);
+      file('planr/ai/snapshot.json').writeAsStringSync(jsonEncode({
+        'format': 'planr-ai',
+        'version': 1,
+        'updatedAt': 100,
+        'without': ['add_alarm', 'change_alarm'],
+      }));
+    });
+
+    test('is not announced: the app says itself what it did', () async {
+      api.waiting['planr'] = [
+        suggested('r1', 'add_alarm'),
+        suggested('r2', 'delete_alarm'),
+      ];
+      await round();
+      expect(announced, ['planr:r2']);
+      expect(
+        [for (final r in requests('planr')['requests'] as List) (r as Map)['id']],
+        ['r1', 'r2'],
+        reason: 'both still reach the app',
+      );
+    });
+
+    test('is announced once if it still waits a good while later', () async {
+      // Some phones don't let one app wake another.
+      api.waiting['planr'] = [suggested('r1', 'add_alarm')];
+      await round();
+      now = now.add(const Duration(minutes: 9));
+      await round();
+      expect(announced, isEmpty);
+      now = now.add(const Duration(minutes: 2));
+      await round();
+      expect(announced, ['planr:r1']);
+      now = now.add(const Duration(minutes: 15));
+      await round();
+      expect(announced, ['planr:r1']);
+    });
+
+    test('is announced at once when the app has to ask after all', () async {
+      api.waiting['planr'] = [suggested('r1', 'add_alarm')];
+      await round();
+      snapshot('planr', 200); // Now with nothing it may do by itself.
+      await round();
+      expect(announced, ['planr:r1']);
+    });
+
+    test('a step on a computer is always announced: the app asks', () async {
+      file('planr/ai/snapshot.json').writeAsStringSync(jsonEncode({
+        'format': 'planr-ai',
+        'version': 1,
+        'updatedAt': 100,
+        'without': ['add_routine'],
+      }));
+      Map<String, dynamic> routine(String id, Object? steps) =>
+          suggested(id, 'add_routine')..['payload'] = {'steps': steps};
+      api.waiting['planr'] = [
+        routine('r1', [{'type': 'wifi', 'on': true}]),
+        routine('r2', [{'type': 'wifi', 'on': true}, {'type': 'on_computer', 'command': 'lockPc'}]),
+        routine('r3', 'on_computer'),
+        routine('r4', [null, 7]),
+      ];
+      await round();
+      expect(announced, ['planr:r2']);
+    });
+
+    test('nobody waits for a clock that was set back', () async {
+      api.waiting['planr'] = [suggested('r1', 'add_alarm')];
+      await round();
+      now = now.subtract(const Duration(days: 1));
+      await round();
+      expect(announced, ['planr:r1']);
+    });
+
+    test('only what still waits is remembered', () async {
+      api.waiting['planr'] = [suggested('r1', 'add_alarm')];
+      await round();
+      expect((await files.handed(AiApp.planr)).keys, ['r1']);
+      api.waiting['planr'] = [];
+      await round();
+      expect(await files.handed(AiApp.planr), isEmpty);
+      expect(withdrawn, isEmpty, reason: 'there was no notification');
+    });
+
+    test('each app has its own', () async {
+      snapshot('fitns', 100);
+      api.waiting['fitns'] = [suggested('r1', 'add_alarm')];
+      await round();
+      expect(announced, ['fitns:r1']);
+    });
+
+    test('a snapshot with anything else in there changes nothing', () async {
+      for (final (i, odd) in <Object?>['add_alarm', {'add_alarm': true}, [7, null], null].indexed) {
+        file('planr/ai/snapshot.json').writeAsStringSync(jsonEncode({
+          'format': 'planr-ai',
+          'version': 1,
+          'updatedAt': 100 + i,
+          'without': odd,
+        }));
+        api.waiting['planr'] = [suggested('r$i', 'add_alarm')];
+        await round();
+        expect(announced.last, 'planr:r$i');
+      }
+    });
   });
 
   test('a suggestion says which AI app made it, when the server knows', () async {

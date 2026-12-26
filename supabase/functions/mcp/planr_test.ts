@@ -176,6 +176,8 @@ const p: PlanrSnapshot = {
       playsSound: false,
     }],
     networks: ["Office"],
+    tags: { ready: true, names: ["Desk", "04:B7"] },
+    computer: { ready: true },
   },
   notes: [
     {
@@ -374,9 +376,19 @@ Deno.test("what isn't shared says how to share it", () => {
 // ── Whether PLANR asks ─────────────────────────────────────────────────────
 
 Deno.test("PLANR says what it does without asking", () => {
-  assertEquals(asksFirst(p, "add_alarm"), false);
-  assertEquals(asksFirst(p, "delete_alarm"), true);
-  assertEquals(asksFirst(old, "add_reminder"), true);
+  const asks = (s: PlanrSnapshot, action: string, payload = {}) =>
+    asksFirst(s, { action, payload });
+  assertEquals(asks(p, "add_alarm"), false);
+  assertEquals(asks(p, "delete_alarm"), true);
+  assertEquals(asks(old, "add_reminder"), true);
+  // What reaches beyond the phone always asks.
+  const free = { ...p, without: ["add_routine", "update_routine"] };
+  const volume = { type: "media_volume", percent: 20 };
+  const lock = { type: "on_computer", command: "lockPc" };
+  assertEquals(asks(free, "add_routine", { steps: [volume] }), false);
+  assertEquals(asks(free, "add_routine", { steps: [volume, lock] }), true);
+  assertEquals(asks(free, "update_routine", { id: 1, steps: [lock] }), true);
+  assertEquals(asks(free, "update_routine", { id: 1, name: "B" }), false);
 });
 
 // ── An older PLANR ─────────────────────────────────────────────────────────
@@ -982,6 +994,149 @@ Deno.test("places, devices and networks are the ones the phone has", () => {
     ).summary,
     "New routine: Test. When you leave a place: connect a device",
   );
+});
+
+Deno.test("NFC tags and steps on a computer go through ORBTR", () => {
+  const routine = (conditions: Any[], steps: Any[], match?: string) => ({
+    name: "Work",
+    match,
+    conditions,
+    steps,
+  });
+  const plan = { type: "todays_plan" };
+  const lock = { type: "on_computer", command: "lockPc" };
+  const open = (value?: string, command = "openUrl") => ({
+    type: "on_computer",
+    command,
+    value,
+  });
+  const no = (r: Any, why: RegExp, s?: PlanrSnapshot) =>
+    refuses("propose_planr_routine", r, why, s);
+
+  assertEquals(
+    ask(
+      "propose_planr_routine",
+      routine([{ type: "nfc_tag", tag: "desk" }], [
+        { type: "sound", mode: "off" },
+        open("https://exosynk.com"),
+        open("Spotify", "launchApp"),
+        lock,
+      ]),
+    ),
+    {
+      action: "add_routine",
+      payload: {
+        name: "Work",
+        conditions: [{ type: "nfc_tag", tag: "Desk" }],
+        steps: [
+          { type: "sound", mode: "off" },
+          open("https://exosynk.com"),
+          open("Spotify", "launchApp"),
+          lock,
+        ],
+      },
+      summary:
+        "New routine: Work. When you tap the NFC tag Desk: sound off, then on the computer, open the link https://exosynk.com, then on the computer, open Spotify, then on the computer, lock the screen",
+    },
+  );
+  for (const tag of [undefined, "any", "Any"]) {
+    const { payload, summary } = ask(
+      "propose_planr_routine",
+      routine([{ type: "nfc_tag", tag }], [plan]),
+    );
+    assertEquals((payload.conditions as Any)[0].tag ?? "any", "any");
+    assertMatch(summary, /When you tap any NFC tag: show/);
+  }
+  no(
+    routine([{ type: "nfc_tag", tag: "Kitchen" }], [plan]),
+    /no NFC tag called Kitchen.*Desk, 04:B7.*"Tell PLANR"/,
+  );
+  // PLANR writes any tag out.
+  assertEquals(
+    ask("propose_planr_routine_change", { id: 1, match: "any" }, {
+      ...p,
+      routines: [{
+        ...p.routines![0],
+        conditions: [{ type: "nfc_tag", tag: "any" }, { type: "charger" }],
+      }],
+    }).summary,
+    "Change the routine Leaving home: when you tap any NFC tag, or you plug in the charger",
+  );
+  // It is over at once, like an alarm.
+  no(
+    routine([{ type: "nfc_tag" }, { type: "alarm_stopped" }], [plan], "all"),
+    /Two moments/,
+  );
+  ask(
+    "propose_planr_routine",
+    routine([{ type: "nfc_tag" }, { type: "charger" }], [plan], "all"),
+  );
+
+  // Each command with what it needs, and nothing else.
+  const tap = [{ type: "nfc_tag" }];
+  no(routine(tap, [{ type: "on_computer" }]), /"command" is missing/);
+  no(routine(tap, [open("x", "formatDisk")]), /command/);
+  no(routine(tap, [open()]), /openUrl.*"value".*link/);
+  no(routine(tap, [open(" ", "launchApp")]), /launchApp.*"value".*app/);
+  no(routine(tap, [open("https://a.example", "lockPc")]), /lockPc.*"value"/);
+  for (const link of ["file:///etc", "exosynk.com", "https://a b", "http://"]) {
+    no(routine(tap, [open(link)]), /has to begin with https:\/\//);
+  }
+  no(routine(tap, [open("https://" + "a".repeat(500))]), /500/);
+  assertEquals(
+    ask("propose_planr_routine", routine(tap, [open(" http://nas:80 ")]))
+      .payload.steps,
+    [open("http://nas:80")],
+  );
+
+  // Hidden ones stay what they are.
+  const signs = ask(
+    "propose_planr_routine",
+    routine([{ type: "nfc_tag", tag: "#1a2b3c4d" }], [
+      open("#1a2b3c4e"),
+      open("#1a2b3c4f", "launchApp"),
+    ]),
+  );
+  assertEquals(signs.payload.steps, [
+    open("#1a2b3c4e"),
+    open("#1a2b3c4f", "launchApp"),
+  ]);
+  assertEquals(
+    signs.summary,
+    "New routine: Work. When you tap an NFC tag: on the computer, open a link, then on the computer, open an app",
+  );
+
+  // Without ORBTR there is nothing to tap and no computer, except where a routine has them already.
+  const alone: PlanrSnapshot = {
+    ...p,
+    routines: [{
+      ...p.routines![0],
+      conditions: [{ type: "nfc_tag", tag: "Desk" }],
+      steps: [lock],
+    }],
+    routineKit: {
+      ...p.routineKit,
+      tags: { ready: false, why: "Tags need ORBTR, which isn't on this phone" },
+      computer: { ready: false, why: "Steps on a computer need ORBTR" },
+    },
+  };
+  for (const tag of [undefined, "Kitchen"]) {
+    no(
+      routine([{ type: "nfc_tag", tag }], [plan]),
+      /can't use NFC tags yet: Tags need ORBTR, which isn't on this phone\.$/,
+      alone,
+    );
+  }
+  no(
+    routine([{ type: "charger" }], [lock]),
+    /can't do anything on a computer yet: Steps on a computer need ORBTR\.$/,
+    alone,
+  );
+  ask("propose_planr_routine_change", {
+    id: 1,
+    conditions: [{ type: "nfc_tag", tag: "desk" }],
+    steps: [lock, plan],
+  }, alone);
 });
 
 Deno.test("a routine is changed, switched, run, stopped or deleted", () => {

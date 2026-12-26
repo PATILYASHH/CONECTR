@@ -104,7 +104,9 @@ suggestions for an app that shares nothing.
  "routineKit": {"oneTap": ["wifi", "bluetooth"],
                 "places": {"ready": true, "names": ["Home", "Office"]},
                 "devices": [{"name": "JBL Flip", "playsSound": true}],
-                "networks": ["Office"]},
+                "networks": ["Office"],
+                "tags": {"ready": true, "names": ["Desk"]},
+                "computer": {"ready": true}},
  "notes":     [{"id": 2, "title": "Ideas", "body": "…", "updatedAt": 0,
                 "items": [{"text": "Socks", "done": true}], "pinned": true, "cut": true}]}
 ```
@@ -117,28 +119,36 @@ fields of each. Everything after that is optional, so `version` stays 1:
   server offers nothing that the phone would drop, and says "ask the user to
   update PLANR" instead.
 - `without`: the actions that PLANR does without asking. CONECTR doesn't
-  announce those: PLANR says it itself once it is done.
+  announce those: PLANR says it itself once it is done. Only if one still
+  waits ten minutes later does CONECTR announce it after all, because some
+  phones don't let one app wake another. A routine with an `on_computer` step
+  is always announced: PLANR asks before anything reaches beyond the phone.
 - `sees`: what the user shares. What is off isn't in the snapshot. While
-  `names` is off, a place, device or network is a sign like `#1a2b3c4d` that
-  only this PLANR understands; it can be sent back.
+  `names` is off, a place, device, network or tag, and what a step opens on a
+  computer, is a sign like `#1a2b3c4d` that only this PLANR understands; it
+  can be sent back.
 - `due`: `dueAt` by the phone's own clock, or a day alone when it lasts all
   day. `xpenc`: it comes from XPENC and can only be changed there.
 - `days`: 1 = Monday … 7 = Sunday; an alarm for one day has `date` instead.
   `skips`: the ring that is left out.
 - `routineKit`: what a routine can use on this phone, and what needs one tap
-  from the user. `places.why` and `devicesWhy` say what is missing.
+  from the user. `places.why`, `devicesWhy`, `tags.why` and `computer.why` say
+  what is missing. Tags and computers need NFCC (now called ORBTR).
 - `cut`: only the beginning of a long note is here.
 
 Conditions: `time` (`at`, or `from` and `to`; `days?`), `days` (`days`),
 `alarm_stopped` (`alarmId?`), `place` (`place`, `there?`, `metres?`),
 `device` (`device`, `connected?`), `wifi` (`network`, `connected?`),
-`charger` (`plugged?`), `by_hand` (alone).
+`charger` (`plugged?`), `nfc_tag` (`tag?`, without it any tag), `by_hand`
+(alone).
 
 Steps: `wifi`, `bluetooth`, `do_not_disturb`, `auto_rotate` (`on`),
 `join_wifi` (`network`, `leaveAtEnd?`), `connect_device` (`device`), `sound`
 (`mode` on/vibrate/off), `media_volume`, `brightness` (`percent`),
 `alarm_group` (`group` or `groupId`, `on`), `message` (`text`),
-`todays_plan`, `open_app` (`app`).
+`todays_plan`, `open_app` (`app`), `on_computer` (`command` as NFCC calls it:
+`openUrl`, `launchApp`, `mediaPlayPause`, `mediaNext`, `toggleMute`,
+`lockPc`, `sleepPc`, `screenshot`; `value` for the first two).
 
 A password never goes in or out: `join_wifi` says only the network's name.
 

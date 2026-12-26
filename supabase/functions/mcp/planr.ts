@@ -60,9 +60,17 @@ export function suggest(
   return { ...made, summary: fit(made.summary) };
 }
 
-/** Whether PLANR asks the user before it does [action]. */
-export function asksFirst(s: PlanrSnapshot, action: string): boolean {
-  return !(s.without ?? []).includes(action);
+/**
+ * Whether PLANR asks the user before it does what [made] says. It always does
+ * before something reaches beyond the phone.
+ */
+export function asksFirst(
+  s: PlanrSnapshot,
+  made: Pick<Suggestion, "action" | "payload">,
+): boolean {
+  const steps = (made.payload.steps ?? []) as unknown as PPart[];
+  return !(s.without ?? []).includes(made.action) ||
+    steps.some((x) => x.type === "on_computer");
 }
 
 // ── What this PLANR can do, and what it shares ─────────────────────────────
@@ -756,6 +764,7 @@ const CONDITIONS: Kinds = {
   device: { needs: ["device"], takes: ["connected"] },
   wifi: { needs: ["network"], takes: ["connected"] },
   charger: { takes: ["plugged"] },
+  nfc_tag: { takes: ["tag"] },
   by_hand: {},
 };
 const STEPS: Kinds = {
@@ -772,9 +781,22 @@ const STEPS: Kinds = {
   message: { needs: ["text"] },
   todays_plan: {},
   open_app: { needs: ["app"] },
+  on_computer: { needs: ["command"], takes: ["value"] },
 };
 
-const kindOf = (kinds: Kinds) =>
+/** What ORBTR can do on a computer. Some of it needs to know what to open. */
+const COMMANDS: Record<string, { says: string; opens?: string }> = {
+  openUrl: { says: "open a link", opens: "link" },
+  launchApp: { says: "open an app", opens: "app" },
+  mediaPlayPause: { says: "play or pause" },
+  mediaNext: { says: "next track" },
+  toggleMute: { says: "mute or unmute" },
+  lockPc: { says: "lock the screen" },
+  sleepPc: { says: "put it to sleep" },
+  screenshot: { says: "take a screenshot" },
+};
+
+const kindOf = (kinds: Record<string, unknown>) =>
   z.enum(Object.keys(kinds) as [string, ...string[]]);
 
 /** More of them than anybody can follow. */
@@ -796,6 +818,7 @@ const condition = z.strictObject({
   network: z.string().max(100).optional(),
   connected: z.boolean().optional(),
   plugged: z.boolean().optional(),
+  tag: z.string().max(100).optional(),
 });
 const step = z.strictObject({
   type: kindOf(STEPS),
@@ -809,6 +832,8 @@ const step = z.strictObject({
   groupId: id.optional(),
   text: z.string().max(200).optional(),
   app: z.string().max(100).optional(),
+  command: kindOf(COMMANDS).optional(),
+  value: z.string().trim().max(500).optional(),
 });
 
 const routineFields = {
@@ -816,10 +841,10 @@ const routineFields = {
     "all (if not given): runs while every condition is so. any: one is enough",
   ),
   conditions: z.array(condition).min(1).max(MOST).describe(
-    "When it runs. time: `at` a moment, or `from` … `to`, maybe only on `days`. days: all day on `days`. alarm_stopped: once the alarm `alarmId`, or any, is stopped. place: near a `place` saved in ExoMaps; there: false = after leaving it. device: a paired Bluetooth `device` is connected; connected: false = it isn't. wifi: the same with a `network`. charger: plugged in; plugged: false = not. by_hand: only when the user taps it, without other conditions.",
+    "When it runs. time: `at` a moment, or `from` … `to`, maybe only on `days`. days: all day on `days`. alarm_stopped: once the alarm `alarmId`, or any, is stopped. place: near a `place` saved in ExoMaps; there: false = after leaving it. device: a paired Bluetooth `device` is connected; connected: false = it isn't. wifi: the same with a `network`. charger: plugged in; plugged: false = not. nfc_tag: the user taps the NFC tag `tag`, or any if not given (needs their app ORBTR). by_hand: only when the user taps it, without other conditions.",
   ),
   steps: z.array(step).min(1).max(MOST).describe(
-    "What it does, in this order. wifi, bluetooth, do_not_disturb, auto_rotate: `on`. join_wifi: a `network`; it is left at the end unless leaveAtEnd is false, and the user types its password in PLANR. connect_device: a paired Bluetooth `device` that plays sound. sound: `mode`. media_volume, brightness: `percent`. alarm_group: turns the alarm group `group` `on` or off. message: shows `text`. todays_plan: shows today's plan. open_app: `app`, as it is called on the phone.",
+    "What it does, in this order. wifi, bluetooth, do_not_disturb, auto_rotate: `on`. join_wifi: a `network`; it is left at the end unless leaveAtEnd is false, and the user types its password in PLANR. connect_device: a paired Bluetooth `device` that plays sound. sound: `mode`. media_volume, brightness: `percent`. alarm_group: turns the alarm group `group` `on` or off. message: shows `text`. todays_plan: shows today's plan. open_app: `app`, as it is called on the phone. on_computer: `command` on the user's computer, through their app ORBTR; openUrl needs a link as `value`, launchApp the name of an app there. PLANR always asks the user before it takes that one.",
   ),
   putBack: z.boolean().optional().describe(
     "Puts everything back as it was when the routine ends; true if not given",
@@ -887,12 +912,15 @@ class RoutineReader {
         return { ...c, place: this.place(c.place as string) };
       case "device":
         return { ...c, device: this.device(c.device as string) };
+      case "nfc_tag":
+        return only({ ...c, tag: this.tag(c.tag as string) }) as PPart;
       default:
         return c;
     }
   }
 
   private step(x: PPart): PPart {
+    if (x.type === "on_computer") return this.onComputer(x);
     if (x.type === "connect_device") {
       const device = this.device(x.device as string);
       const known = this.s.routineKit?.devices?.find((d) => d.name === device);
@@ -920,19 +948,59 @@ class RoutineReader {
     return x;
   }
 
+  private onComputer(x: PPart): PPart {
+    const command = x.command as string;
+    const value = x.value as string | undefined;
+    const { opens } = COMMANDS[command];
+    if (!opens && value !== undefined) {
+      throw new ToolError(`"${command}" doesn't take "value".`);
+    }
+    if (opens && !value) {
+      throw new ToolError(`"${command}" needs "value": the ${opens}.`);
+    }
+    if (
+      command === "openUrl" && !isSign(value!) &&
+      !/^https?:\/\/\S+$/.test(value!)
+    ) {
+      throw new ToolError("The link has to begin with https://.");
+    }
+    const kit = this.s.routineKit?.computer;
+    const mine = this.was?.steps.some((m) => m.type === "on_computer");
+    if (kit && !kit.ready && !mine) {
+      throw new ToolError(notYet("do anything on a computer", kit.why));
+    }
+    return x;
+  }
+
+  /** Nothing stands for any tag. */
+  private tag(said = "any"): string | undefined {
+    const kit = this.s.routineKit?.tags;
+    const mine = used(this.was, "tag");
+    const any = isCalled("any", said);
+    const found = [...mine, ...any ? [] : kit?.names ?? []]
+      .find((name) => isCalled(name, said));
+    if (!found && kit && !kit.ready) {
+      throw new ToolError(notYet("use NFC tags", kit.why));
+    }
+    if (any) return undefined;
+    if (found) return found;
+    if (isSign(said) || !kit?.names) return said;
+    throw new ToolError(
+      `There is no NFC tag called ${said}. ${
+        kit.names.length
+          ? `The user's tags: ${kit.names.join(", ")}.`
+          : "There is none yet."
+      } Others need "Tell PLANR" turned on for them in ORBTR.`,
+    );
+  }
+
   private place(said: string): string {
     const kit = this.s.routineKit?.places;
     const mine = used(this.was, "place");
     const known = [...mine, ...kit?.names ?? []];
     const found = known.find((name) => isCalled(name, said));
     if (found) return found;
-    if (kit && !kit.ready) {
-      throw new ToolError(
-        `PLANR can't use places yet${
-          kit.why ? `: ${kit.why.replace(/\.$/, "")}` : ""
-        }.`,
-      );
-    }
+    if (kit && !kit.ready) throw new ToolError(notYet("use places", kit.why));
     if (isSign(said) || !kit?.names) return said;
     throw new ToolError(
       `There is no place called ${said} in ExoMaps. ${
@@ -970,8 +1038,14 @@ class RoutineReader {
   }
 }
 
-/** The places or devices that [r] uses, by their names or signs. */
-const used = (r: PRoutine | undefined, field: "place" | "device"): string[] =>
+const notYet = (what: string, why?: string) =>
+  `PLANR can't ${what} yet${why ? `: ${why.replace(/\.$/, "")}` : ""}.`;
+
+/** The places, devices or tags that [r] uses, by their names or signs. */
+const used = (
+  r: PRoutine | undefined,
+  field: "place" | "device" | "tag",
+): string[] =>
   [...r?.conditions ?? [], ...r?.steps ?? []].map((x) => x[field])
     .filter((x) => typeof x === "string");
 
@@ -998,7 +1072,8 @@ function shaped(part: PPart, kinds: Kinds, what: string): PPart {
 
 /** It happens and is over at once. */
 const isMoment = (c: PPart) =>
-  c.type === "alarm_stopped" || (c.type === "time" && c.at !== undefined);
+  c.type === "alarm_stopped" || c.type === "nfc_tag" ||
+  (c.type === "time" && c.at !== undefined);
 
 function clash(match: string, conditions: PPart[]) {
   if (match === "all" && conditions.filter(isMoment).length > 1) {
@@ -1051,6 +1126,12 @@ function happensWords(s: PlanrSnapshot, c: PPart): string {
       } ${connects}`;
     case "charger":
       return `you ${c.plugged === false ? "unplug" : "plug in"} the charger`;
+    case "nfc_tag":
+      return c.tag === undefined || isCalled("any", c.tag as string)
+        ? "you tap any NFC tag"
+        : `you tap ${
+          isSign(c.tag as string) ? "an NFC tag" : `the NFC tag ${c.tag}`
+        }`;
     default:
       return "you run it";
   }
@@ -1065,7 +1146,8 @@ const SOUNDS: Record<string, string> = {
 function thenWords(s: PlanrSnapshot, all: PPart[]): string {
   return all.map((x, i) => {
     // Settings are listed. What the user sees happen comes after them.
-    const shows = ["message", "todays_plan", "open_app"].includes(x.type);
+    const shows = ["message", "todays_plan", "open_app", "on_computer"]
+      .includes(x.type);
     return (i ? (shows ? ", then " : ", ") : "") + stepWords(s, x);
   }).join("");
 }
@@ -1104,6 +1186,13 @@ function stepWords(s: PlanrSnapshot, x: PPart): string {
       return `show the message "${x.text}"`;
     case "open_app":
       return `open ${x.app}`;
+    case "on_computer": {
+      const { says, opens } = COMMANDS[x.command as string];
+      const known = opens && !isSign(x.value as string);
+      return `on the computer, ${
+        known ? `open ${opens === "link" ? "the link " : ""}${x.value}` : says
+      }`;
+    }
     default:
       return "show today's plan";
   }
@@ -1413,7 +1502,7 @@ export const PLANR_READS: ReadTool[] = [
     name: "planr_routines",
     title: "List PLANR routines",
     description:
-      "The user's routines: when they run and what they do, in words (`when`, `then`) and as the conditions and steps that propose_planr_routine_change takes back; `needs` is what one still misses on the phone. `thisPhone` says what a routine can use: the saved places, paired devices and networks if the user shares their names (a hidden one is a sign like #1a2b3c4d, which can be sent back), and what needs one tap from the user (`oneTap`). Read it before suggesting a routine.",
+      "The user's routines: when they run and what they do, in words (`when`, `then`) and as the conditions and steps that propose_planr_routine_change takes back; `needs` is what one still misses on the phone. `thisPhone` says what a routine can use: the saved places, paired devices, networks and NFC tags if the user shares their names (a hidden one is a sign like #1a2b3c4d, which can be sent back), and what needs one tap from the user (`oneTap`). Read it before suggesting a routine.",
     input: z.object({}),
     read(s) {
       shared(s, "alarms");
@@ -1536,7 +1625,7 @@ export const PLANR_SUGGESTS: SuggestTool[] = [
     name: "propose_planr_routine",
     title: "Suggest a PLANR routine",
     description:
-      `Suggests a routine: while its conditions are so, the phone does its steps, and puts things back when it ends. Call planr_routines first for the places, devices and networks it can use. Example: conditions [{"type":"place","place":"Home","there":false},{"type":"days","days":[1,2,3,4,5]}], steps [{"type":"wifi","on":false},{"type":"todays_plan"}]. ${ASKS}`,
+      `Suggests a routine: while its conditions are so, the phone does its steps, and puts things back when it ends. Call planr_routines first for the places, devices, networks and NFC tags it can use. Example: conditions [{"type":"place","place":"Home","there":false},{"type":"days","days":[1,2,3,4,5]}], steps [{"type":"wifi","on":false},{"type":"todays_plan"}]. ${ASKS}`,
     input: z.object({
       name: z.string().min(1).max(40),
       ...routineFields,

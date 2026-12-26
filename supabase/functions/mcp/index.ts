@@ -754,13 +754,13 @@ Deno.serve(
                 // Only while PLANR shares: without a snapshot CONECTR isn't
                 // fetching PLANR's suggestions, so this would wait for nobody.
                 const { s } = await planr();
-                const { action, payload, summary } = suggest(tool, s, a, now);
+                const made = suggest(tool, s, a, now);
                 return await propose(
                   "planr",
-                  action,
-                  payload,
-                  summary,
-                  asksFirst(s, action),
+                  made.action,
+                  made.payload,
+                  made.summary,
+                  asksFirst(s, made),
                 );
               }),
             );

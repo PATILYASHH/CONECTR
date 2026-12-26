@@ -59,6 +59,8 @@ class NfccTap {
 /// * `requests.json` — suggestions waiting for the app (ours; the provider
 ///   serves it and tells the app it changed).
 /// * `seen.json` — suggestions already announced (ours).
+/// * `handed.json` — suggestions the app may do without asking, so not
+///   announced so far, and since when it has them (ours).
 class AiFiles {
   AiFiles([Future<Directory> Function()? root])
     : _root = root ?? getApplicationSupportDirectory;
@@ -270,6 +272,18 @@ class AiFiles {
 
   Future<void> setSeen(AiApp app, Set<String> ids) =>
       _writeJson(app, 'seen.json', ids.toList());
+
+  Future<Map<String, int>> handed(AiApp app) async {
+    final j = await _readJson(app, 'handed.json');
+    return {
+      if (j is Map<String, dynamic>)
+        for (final MapEntry(:key, :value) in j.entries)
+          if (value is int) key: value,
+    };
+  }
+
+  Future<void> setHanded(AiApp app, Map<String, int> since) =>
+      _writeJson(app, 'handed.json', since);
 
   Future<Object?> _readJson(AiApp app, String name) async {
     final f = File('${(await _dir(app)).path}/$name');

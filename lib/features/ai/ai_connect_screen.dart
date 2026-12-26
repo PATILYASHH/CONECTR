@@ -61,7 +61,10 @@ class _AiConnectScreenState extends ConsumerState<AiConnectScreen> {
 
   Future<void> _syncNow() async {
     setState(() => _syncing = true);
-    final sync = AiSync(announce: AppNotifications.aiSuggestion);
+    final sync = AiSync(
+      announce: AppNotifications.aiSuggestion,
+      withdraw: AppNotifications.aiSuggestionGone,
+    );
     String message;
     try {
       final outcome = await sync.run().timeout(const Duration(minutes: 2));
