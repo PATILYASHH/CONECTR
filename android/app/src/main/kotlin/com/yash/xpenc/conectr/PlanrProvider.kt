@@ -32,6 +32,8 @@ import org.json.JSONObject
  * - `call("aiSnapshot" | "aiRequests" | "aiAnswer" | "aiSync")`: CONECTR for
  *   AI — PLANR's snapshot for AI apps and their suggestions ([AiHandoff]);
  *   suggestions changing is announced on `content://…planr/ai`.
+ * - `call("watch", json)` and `call("places")`: what PLANR's routines wait
+ *   for, and what ExoMaps says about it ([PlaceNews]).
  * - Changes: `notifyChange(content://com.yash.xpenc.conectr.planr)`, watched
  *   by PLANR while it runs.
  *
@@ -52,6 +54,8 @@ class PlanrProvider : ContentProvider() {
         if (method !in METHODS && method !in AiHandoff.METHODS) return null
         if (!callerIsPlanr(context)) throw SecurityException("Only PLANR may read this.")
         if (method in AiHandoff.METHODS) return AiHandoff.call(context, "planr", method, arg, extras)
+        if (method == "places") return PlaceNews.forPlanr(context)
+        if (method == "watch") return Bundle().apply { putBoolean("ok", PlaceNews.setWatch(context, arg)) }
         if (method == "pendingBackup") {
             return Bundle().apply {
                 putString("json", planrFile(context, INBOX).takeIf { it.exists() }?.readText())
@@ -157,8 +161,8 @@ class PlanrProvider : ContentProvider() {
     companion object {
         /** Keep in step with `Conectr.AUTHORITY` in PLANR. */
         private const val AUTHORITY = "com.yash.xpenc.conectr.planr"
-        private const val PLANR_PACKAGE = "com.exosynk.planr"
-        private val METHODS = setOf("dues", "pendingBackup", "confirmImport")
+        internal const val PLANR_PACKAGE = "com.exosynk.planr"
+        private val METHODS = setOf("dues", "pendingBackup", "confirmImport", "places", "watch")
 
         // Written by `FileXpencInbox` (dir `planr`), in filesDir.
         private const val INBOX = "inbox.json"

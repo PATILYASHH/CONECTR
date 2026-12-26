@@ -30,7 +30,8 @@ import org.json.JSONObject
  *   (`call("aiAnswer", requestId, {status, result})`), one file each.
  * - `requests.json`: the suggestions waiting for this app, written by the
  *   Dart sync (`call("aiRequests")` reads it). A change is announced on
- *   `content://<authority>/ai`.
+ *   `content://<authority>/ai`, and PLANR is woken for something new, because
+ *   it may do some of it without asking ([PlanrDoor]).
  * - `call("aiSync")`: run the sync now — the app opening, say.
  *
  * Design: docs/superpowers/specs/2026-12-23-ai-mcp-design.md.
@@ -178,7 +179,7 @@ object AiHandoff {
         return true
     }
 
-    private fun writeAtomically(file: File, text: String): Boolean {
+    internal fun writeAtomically(file: File, text: String): Boolean {
         val temp = File(file.path + ".tmp")
         temp.writeText(text)
         if (temp.renameTo(file)) return true
@@ -195,6 +196,9 @@ object AiHandoff {
         WorkManager.getInstance(context).enqueueUniqueWork(AI_SYNC_TASK, ExistingWorkPolicy.APPEND_OR_REPLACE, request)
     }
 
+    private const val KNOCK_PREFS = "planr_knock"
+    private const val KEY_IDS = "ids"
+
     private val observers = mutableMapOf<String, FileObserver>()
 
     /** Tells [app] when its waiting suggestions change, whichever engine wrote them. */
@@ -205,10 +209,26 @@ object AiHandoff {
         val dir = dir(context, app).apply { mkdirs() }
         observers[app] = object : FileObserver(dir.path, MOVED_TO or CLOSE_WRITE) {
             override fun onEvent(event: Int, path: String?) {
-                if (path == "requests.json") {
-                    context.contentResolver.notifyChange(Uri.parse("content://$authority/ai"), null)
-                }
+                if (path == "requests.json") changed(context, app, authority)
             }
         }.also { it.startWatching() }
+    }
+
+    internal fun changed(context: Context, app: String, authority: String) {
+        context.contentResolver.notifyChange(Uri.parse("content://$authority/ai"), null)
+        if (app != "planr") return
+        // The file is written at every sync, mostly with the same in it.
+        val waiting = waitingIds(context, app)
+        val prefs = context.getSharedPreferences(KNOCK_PREFS, Context.MODE_PRIVATE)
+        val heardOf = prefs.getStringSet(KEY_IDS, null).orEmpty()
+        if (waiting != heardOf) prefs.edit().putStringSet(KEY_IDS, waiting).apply()
+        if ((waiting - heardOf).isNotEmpty()) PlanrDoor.knock(context, "ai")
+    }
+
+    private fun waitingIds(context: Context, app: String): Set<String> = try {
+        val list = waitingRequests(context, app)?.let(::JSONObject)?.optJSONArray("requests")
+        if (list == null) emptySet() else List(list.length()) { list.optJSONObject(it)?.optString("id").orEmpty() }.toSet()
+    } catch (_: JSONException) {
+        emptySet()
     }
 }

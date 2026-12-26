@@ -63,6 +63,64 @@ builds the feed            keeps xpenc/dues.json,           one reminder per due
   so PLANR clears its open XPENC reminders.
 - Nothing here touches the network.
 
+## Places for PLANR's routines
+
+A PLANR routine can start when the user arrives at a place, or joins a Wi-Fi
+network by name. Android tells an app either only with the location
+permission, which PLANR doesn't want. [ExoMaps](https://github.com/PATILYASHH/ExoMaps)
+has it, so ExoMaps notices, Connector carries the answer over on the phone,
+and PLANR runs the routine (`PlaceNews.kt`).
+
+```
+PLANR                          Connector                      ExoMaps
+─────                          ─────────                      ───────
+what its routines wait   ──▶  PlanrProvider "watch"    ──▶  ExomapsProvider
+for: place ids and            keeps planr/watch.json,       "watchList", read at
+distances, Wi-Fi names        notifies content://…          each look around
+                              exomaps/watch
+"places", when it is     ◀──  keeps exomaps/places.json ◀── "places": id and name,
+woken or opens                and presence.json, and         once the user turned
+                              wakes PLANR for news           "Tell PLANR when I
+                                                             arrive or leave" on
+                                                         ◀── "presence": there or
+                                                             not, since when
+```
+
+- `call("watch", json)` from PLANR: `{"version":1,"places":[{"id":"…",
+  "metres":150}],"wifi":["Office"]}`, only for routines that are switched on.
+  Kept as it came, because PLANR compares it to see whether CONECTR still
+  knows it.
+- `call("places", json)` from ExoMaps: `{"version":1,"places":[{"id":"…",
+  "name":"Home"}]}`. Null (switch turned off) deletes the names and the news.
+- `call("presence", json)` from ExoMaps: `{"version":1,"at":ms,"places":
+  [{"id":"…","metres":150,"there":true,"since":ms}],"wifi":[{"name":"Office",
+  "on":true}]}`, one entry for each thing asked. Without `there` or `on`,
+  ExoMaps is looking but can't tell yet. It answers `ok: false` while there
+  are no names, so nothing is kept without the user's yes; ExoMaps then sends
+  the names again.
+- `call("places")` from PLANR answers `{json, watch}`: the names with the last
+  presence under `news`, and the list last asked for.
+- `at` is when ExoMaps looked. It looks at least once an hour; PLANR doesn't
+  trust news older than two hours, and ends a routine that ran on it.
+- Only the fields above are kept, so no coordinates, addresses or accuracy
+  pass through, and of the news only what a routine asks for at that moment.
+  What an app said goes when it's uninstalled.
+- None of this is uploaded. AI apps get PLANR's routines from PLANR, and
+  place names only if the user allows that there.
+
+### Waking PLANR
+
+PLANR isn't kept running, so Connector wakes it when there is something to
+hear (`PlanrDoor.kt`): `call("wake", "places" | "ai")` on
+`content://com.exosynk.planr.wake`, if that provider belongs to PLANR. The
+call carries nothing. PLANR reads the news from `PlanrProvider` itself, and
+may do so before the call returns, so no lock is held during it.
+
+- `places`: the names changed, or the news says something else than before.
+  News that only confirms the last isn't worth waking an app for.
+- `ai`: an AI app suggested something new. PLANR may be allowed to do it
+  without asking, which can't wait until the user opens it.
+
 ## FITNS
 
 FITNS (workouts, food, steps) is offline too. Connector does three things for
