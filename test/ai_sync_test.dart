@@ -205,6 +205,75 @@ void main() {
     expect((await files.lastSync())?.result, startsWith('Sync failed: '));
   });
 
+  group('NFCC taps', () {
+    void tap(String name, String id, String app, {String action = 'add_food'}) =>
+        file('nfcc/outbox/$name.json').writeAsStringSync(jsonEncode({
+          'id': id,
+          'app': app,
+          'action': action,
+          'payload': {'name': 'Chai', 'kcal': 100},
+          'summary': 'Add Chai, 100 kcal · NFC tag',
+          'at': 1,
+        }));
+    List<String> outbox() => [
+      for (final f in Directory('${root.path}/nfcc/outbox').listSync()) f.uri.pathSegments.last,
+    ];
+
+    test('go out oldest first, before the app round that brings them back', () async {
+      snapshot('fitns', 100);
+      tap('0002-b', 't2', 'fitns', action: 'add_water');
+      tap('0001-a', 't1', 'fitns');
+      expect(await sync().run(), AiSyncOutcome.synced);
+      expect(api.calls, [
+        'propose fitns add_food t1',
+        'propose fitns add_water t2',
+        'put fitns 100',
+        'pending fitns',
+      ]);
+      expect(outbox(), isEmpty);
+    });
+
+    test('one already on the server is done; a refused one is dropped and said', () async {
+      snapshot('xpenc', 100);
+      tap('0001-a', 't1', 'xpenc', action: 'add_transaction');
+      tap('0002-b', 't2', 'xpenc', action: 'add_transaction');
+      api.refuse['t1'] = SharedApiException(409, 'duplicate key value');
+      api.refuse['t2'] = SharedApiException(400, 'violates check constraint');
+      final s = sync();
+      expect(await s.run(), AiSyncOutcome.synced);
+      expect(outbox(), isEmpty);
+      expect(s.detail, contains('NFCC tap'));
+    });
+
+    test('server down or inbox full: they stay queued, and the apps are still served', () async {
+      snapshot('fitns', 100);
+      tap('0001-a', 't1', 'fitns');
+      tap('0002-b', 't2', 'fitns');
+      api.refuse['t1'] = SharedApiException(503, 'down');
+      api.refuse['t2'] = SharedApiException(400, 'ai_requests_full');
+      expect(await sync().run(), AiSyncOutcome.unavailable);
+      expect(outbox(), hasLength(2));
+      expect(api.calls, contains('pending fitns'));
+    });
+
+    test('a tap for an app that stopped sharing is dropped', () async {
+      snapshot('xpenc', 100);
+      tap('0001-a', 't1', 'fitns');
+      expect(await sync().run(), AiSyncOutcome.synced);
+      expect(outbox(), isEmpty);
+      expect(api.calls.where((c) => c.startsWith('propose')), isEmpty);
+    });
+
+    test('an expired token is swapped once for them too', () async {
+      snapshot('fitns', 100);
+      tap('0001-a', 't1', 'fitns');
+      api.refuseSessionOnce = true;
+      expect(await sync().run(), AiSyncOutcome.synced);
+      expect(api.calls.first, 'propose fitns add_food t1');
+      expect(outbox(), isEmpty);
+    });
+  });
+
   test('an expired token is swapped once', () async {
     snapshot('xpenc', 100);
     api.refuseSessionOnce = true;
@@ -254,6 +323,21 @@ class _FakeApi implements AiApi {
   @override
   Future<void> answer(String token, String id, String status, Map<String, dynamic>? result) async {
     calls.add('answer $id $status ${result == null ? null : jsonEncode(result)}');
+    final e = refuse[id];
+    if (e != null) throw e;
+  }
+
+  @override
+  Future<void> propose(
+    String token, {
+    required String id,
+    required AiApp app,
+    required String action,
+    required Map<String, dynamic> payload,
+    required String summary,
+  }) async {
+    _maybeRefuseSession();
+    calls.add('propose ${app.name} $action $id');
     final e = refuse[id];
     if (e != null) throw e;
   }

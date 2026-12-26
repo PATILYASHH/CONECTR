@@ -84,6 +84,14 @@
             android:name=".FitnsProvider"
             android:authorities="com.yash.xpenc.conectr.fitns"
             android:exported="true"/>
+        <!-- NFCC's way in: an NFC tag that logs an expense in XPENC, or food
+             or water in FITNS, as a suggestion the user accepts there.
+             Answers NFCC alone, checked by package name and signing
+             certificate (pinned on first use). -->
+        <provider
+            android:name=".NfccProvider"
+            android:authorities="com.yash.xpenc.conectr.nfcc"
+            android:exported="true"/>
         <!-- Don't delete the meta-data below.
              This is used by the Flutter tool to generate GeneratedPluginRegistrant.java -->
         <meta-data
@@ -114,5 +122,7 @@
         <!-- FITNS: checking who asks FitnsProvider, and opening it from an AI
              suggestion. -->
         <package android:name="com.trakvrs.fitns"/>
+        <!-- NFCC: checking who asks NfccProvider. -->
+        <package android:name="com.nfccontrol.nfcc_mobile"/>
     </queries>
 </manifest>

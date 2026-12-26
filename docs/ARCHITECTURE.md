@@ -95,6 +95,38 @@ builds the file              keeps exomaps/trips.json       the way, nearby plac
 - Routes never leave the phone. AI apps get a trip's numbers from FITNS, and
   nothing about where it went.
 
+## NFCC: NFC tags that log into XPENC and FITNS
+
+[NFCC](https://github.com/PATILYASHH/NFCC) turns an NFC sticker into a
+shortcut. A tag set up as a **CONECTR log** asks for an expense in XPENC,
+food in FITNS or water in FITNS when it's tapped. NFCC never writes into
+either app: a tap becomes the same kind of suggestion an AI app makes
+(`ai_requests`), and XPENC or FITNS applies it only when the user taps
+Accept.
+
+```
+NFC tag ─tap─▶ NFCC ──call("propose")──▶ NfccProvider (CONECTR)
+                                            │ checks it against the app's
+                                            │ AI snapshot, keeps it in
+                                            ▼ filesDir/nfcc/outbox/
+                                         AI sync ──insert──▶ ai_requests
+                                            │                    │
+                                            ▼                    ▼
+                         XPENC / FITNS ◀── requests.json ◀── pending
+                         (Accept / Reject, or the notification's buttons)
+```
+
+- `call("status")` tells NFCC whether XPENC and FITNS share with CONECTR,
+  and lists XPENC's accounts and categories so a tag can be set up with them.
+- `call("propose", json)` takes one log: `xpenc/add_transaction` (expense or
+  income), `fitns/add_food` or `fitns/add_water`, with the same payload as
+  the `mcp` function's tools, checked the same way. At most 30 wait to go out.
+- Each tap gets its id on the phone, so a round that sends it twice still
+  makes one suggestion (the server answers the repeat with 409).
+- Offline, taps wait in the outbox and go out with the next AI sync.
+- Only `com.nfccontrol.nfcc_mobile` may call it; its certificate is pinned
+  on first use, since NFCC's builds are signed by whoever builds them.
+
 ## Auth
 
 - Sign-in is "Sign in with GitHub", handled entirely by **Supabase Auth**.
