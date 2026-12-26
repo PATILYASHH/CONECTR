@@ -249,20 +249,25 @@ Deno.test("a proposed PLANR list must be one PLANR has", () => {
 });
 
 Deno.test("reminders: open by default, dated soonest first, undated last", () => {
+  const day = 24 * 3600_000;
   const p: PlanrSnapshot = {
     format: "planr-ai",
     version: 1,
     updatedAt: 0,
     reminders: [
-      { id: 1, title: "Later", dueAt: 300, completed: false },
+      { id: 1, title: "Later", dueAt: 3 * day, completed: false },
       { id: 2, title: "Someday", completed: false },
-      { id: 3, title: "Soon", dueAt: 100, completed: false },
-      { id: 4, title: "Done", dueAt: 50, completed: true },
+      { id: 3, title: "Soon", dueAt: day, completed: false },
+      { id: 4, title: "Done", dueAt: 0, completed: true },
     ],
   };
   assertEquals(filterReminders(p, {}).map((r) => r.id), [3, 1, 2]);
   assertEquals(filterReminders(p, { status: "done" }).map((r) => r.id), [4]);
-  assertEquals(filterReminders(p, { fromMs: 200 }).map((r) => r.id), [1]);
+  assertEquals(
+    filterReminders(p, { from: "1970-01-03" }).map((r) => r.id),
+    [1],
+  );
+  assertEquals(filterReminders(p, { to: "1970-01-02" }).map((r) => r.id), [3]);
   assertEquals(filterReminders(p, { search: "some" }).map((r) => r.id), [2]);
 });
 

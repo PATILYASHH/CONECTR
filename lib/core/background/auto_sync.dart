@@ -46,7 +46,10 @@ void autoSyncDispatcher() {
       return true;
     }
     if (task == aiSyncTask || task == _aiPeriodicTask) {
-      await AiSync(announce: AppNotifications.aiSuggestion).run();
+      await AiSync(
+        announce: AppNotifications.aiSuggestion,
+        withdraw: AppNotifications.aiSuggestionGone,
+      ).run();
       return true;
     }
     final store = SecureStore();
@@ -220,6 +223,7 @@ class AiSyncScheduler {
     await AiSync(
       files: f,
       announce: AppNotifications.aiSuggestion,
+      withdraw: AppNotifications.aiSuggestionGone,
     ).run(wait: const Duration(seconds: 10));
   }
 }

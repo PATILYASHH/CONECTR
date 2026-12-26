@@ -51,9 +51,10 @@ abstract final class AiActions {
   /// Queues "rejected" and sends it now if CONECTR can.
   static Future<void> reject(AiApp app, String id) async {
     await AiFiles().queueAnswer(app, id, 'rejected');
-    await AiSync(announce: AppNotifications.aiSuggestion).run(
-      wait: const Duration(seconds: 10),
-    );
+    await AiSync(
+      announce: AppNotifications.aiSuggestion,
+      withdraw: AppNotifications.aiSuggestionGone,
+    ).run(wait: const Duration(seconds: 10));
   }
 
   static Future<void> _launch(String method, AiApp app, String id) async {

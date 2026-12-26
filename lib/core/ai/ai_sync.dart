@@ -13,6 +13,9 @@ import 'ai_files.dart';
 typedef AnnounceSuggestion =
     Future<void> Function(AiApp app, String id, String summary);
 
+/// An announced suggestion that waits no more: its notification can go.
+typedef WithdrawSuggestion = Future<void> Function(String id);
+
 enum AiSyncOutcome { synced, unavailable, signedOut, busy, idle, failed }
 
 /// One round of CONECTR for AI, for each app that shares (or stopped):
@@ -21,7 +24,9 @@ enum AiSyncOutcome { synced, unavailable, signedOut, busy, idle, failed }
 /// 2. a newer snapshot than the server's → upload it;
 /// 3. send the user's answers to suggestions;
 /// 4. read the suggestions still waiting into `requests.json` (the provider
-///    tells the app), and announce new ones.
+///    tells the app), and announce new ones, except those the app may do
+///    without asking: it does them, and says so itself. The notification of
+///    one that waits no more goes.
 ///
 /// The same in the app and the background job. Answers the server refuses
 /// for good (already answered, cancelled by the AI app) are dropped.
@@ -31,6 +36,7 @@ class AiSync {
     AiFiles? files,
     Future<TokenResult> Function()? tokens,
     this.announce,
+    this.withdraw,
     DateTime Function()? now,
   }) : _api = api ?? AiApi(),
        _files = files ?? AiFiles(),
@@ -41,6 +47,7 @@ class AiSync {
   final AiFiles _files;
   final Future<TokenResult> Function() _tokens;
   final AnnounceSuggestion? announce;
+  final WithdrawSuggestion? withdraw;
   final DateTime Function() _now;
 
   /// Why the last [run] ended as it did, in words, when there's more to say
@@ -208,6 +215,7 @@ class AiSync {
   /// stays queued), after the waiting suggestions reached the app.
   Future<SharedApiException?> _app(HaveToken token, AiApp app) async {
     final t = token.accessToken;
+    var without = const <String>{};
 
     if (await _files.sharingOff(app)) {
       await _api.deleteSnapshot(t, app);
@@ -215,6 +223,8 @@ class AiSync {
       await _files.clearSharingOff(app);
     } else {
       final snap = await _files.snapshot(app);
+      final said = snap?.data['without'];
+      if (said is List) without = said.whereType<String>().toSet();
       if (snap != null && snap.updatedAt != await _files.uploadedAt(app)) {
         await _api.putSnapshot(t, app, snap.data, snap.updatedAt);
         await _files.setUploaded(app, snap.updatedAt);
@@ -263,15 +273,47 @@ class AiSync {
     );
 
     final seen = await _files.seen(app);
-    final live = {for (final r in waiting) r['id'] as String};
+    final handed = await _files.handed(app);
+    final now = _now().millisecondsSinceEpoch;
+    // Remember only what still waits, so the lists can't grow forever.
+    final live = <String>{};
+    final quiet = <String, int>{};
     for (final r in waiting) {
       final id = r['id'] as String;
-      if (seen.contains(id)) continue;
-      await announce?.call(app, id, r['summary'] as String? ?? 'A suggestion');
+      if (!seen.contains(id)) {
+        final since = handed[id] ?? now;
+        final early = (now - since).abs() < _patience.inMilliseconds;
+        if (early && without.contains(r['action']) && !_asksAnyway(r)) {
+          quiet[id] = since;
+          continue;
+        }
+        await announce?.call(
+          app,
+          id,
+          r['summary'] as String? ?? 'A suggestion',
+        );
+      }
+      live.add(id);
     }
-    // Remember only what still waits, so the list can't grow forever.
+    for (final id in seen.difference(live)) {
+      await withdraw?.call(id);
+    }
     await _files.setSeen(app, live);
+    await _files.setHanded(app, quiet);
     return notYet;
+  }
+
+  /// How long an app has for what it may do without asking. Some phones
+  /// don't let CONECTR wake it: then the user hears of it after all.
+  static const _patience = Duration(minutes: 10);
+
+  /// PLANR asks before a routine does something on a computer, whatever the
+  /// user allowed: it reaches beyond the phone.
+  static bool _asksAnyway(Map<String, dynamic> request) {
+    final payload = request['payload'];
+    final steps = payload is Map ? payload['steps'] : null;
+    return steps is List &&
+        steps.any((s) => s is Map && s['type'] == 'on_computer');
   }
 
   Map<String, String>? _clientNames;

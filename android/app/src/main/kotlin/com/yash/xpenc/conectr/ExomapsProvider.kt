@@ -28,6 +28,9 @@ import java.io.IOException
  *   because a call's text can't pass 1 MB. No file means the user stopped
  *   sharing them, and CONECTR's copy goes. Never uploaded, and never part of
  *   what AI apps read.
+ * - `call("places", json | null)`, `call("presence", json)` and
+ *   `call("watchList")`: the names of saved places and whether the user is
+ *   there, for the PLANR routines that ask ([PlaceNews]).
  *
  * Answers only ExoMaps: the caller must be `com.exosynk.exomaps`, signed by
  * one of [EXOMAPS_CERTS] or, until those are known, by the certificate the
@@ -42,12 +45,15 @@ class ExomapsProvider : ContentProvider() {
 
     override fun call(method: String, arg: String?, extras: Bundle?): Bundle? {
         val context = context ?: return null
-        if (method != "trips" && method !in AiHandoff.METHODS) return null
+        if (method !in METHODS && method !in AiHandoff.METHODS) return null
         if (!callerIsExomaps(context)) throw SecurityException("Only ExoMaps may read this.")
-        if (method == "trips") {
-            return Bundle().apply { putBoolean("ok", storeTrips(context, openedFile(extras))) }
+        return when (method) {
+            "trips" -> Bundle().apply { putBoolean("ok", storeTrips(context, openedFile(extras))) }
+            "places" -> Bundle().apply { putBoolean("ok", PlaceNews.setPlaces(context, arg)) }
+            "presence" -> Bundle().apply { putBoolean("ok", PlaceNews.setPresence(context, arg)) }
+            "watchList" -> Bundle().apply { putString("json", PlaceNews.watchList(context)) }
+            else -> AiHandoff.call(context, APP, method, arg, extras)
         }
-        return AiHandoff.call(context, APP, method, arg, extras)
     }
 
     private fun openedFile(extras: Bundle?): ParcelFileDescriptor? {
@@ -166,8 +172,9 @@ class ExomapsProvider : ContentProvider() {
         const val APP = "exomaps"
 
         /** Keep in step with `MainActivity.AUTHORITY` in ExoMaps. */
-        private const val AUTHORITY = "com.yash.xpenc.conectr.exomaps"
+        internal const val AUTHORITY = "com.yash.xpenc.conectr.exomaps"
         const val EXOMAPS_PACKAGE = "com.exosynk.exomaps"
+        private val METHODS = setOf("trips", "places", "presence", "watchList")
 
         /** Keep in step with `MAX_TRIPS` in FITNS's ConectrBridge. */
         private const val MAX_TRIPS_BYTES = 24 * 1024 * 1024

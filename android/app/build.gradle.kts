@@ -84,4 +84,8 @@ dependencies {
     // plugin's worker; the plugin keeps WorkManager to itself, so it's named
     // here too, at the plugin's own version.
     implementation("androidx.work:work-runtime:2.11.2")
+
+    // The providers other apps call: `./gradlew :app:testDebugUnitTest`.
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.robolectric:robolectric:4.16.1")
 }
