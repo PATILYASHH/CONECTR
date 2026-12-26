@@ -7,6 +7,13 @@
 
 export type App = "xpenc" | "planr" | "exomaps" | "fitns";
 
+export type Json = string | number | boolean | null | {
+  [key: string]: Json | undefined;
+} | Json[];
+
+/** What went wrong, in words for the AI app. */
+export class ToolError extends Error {}
+
 // ── XPENC ──────────────────────────────────────────────────────────────────
 
 export interface XAccount {
@@ -97,18 +104,96 @@ export interface PReminder {
   title: string;
   notes?: string | null;
   dueAt?: number | null; // epoch ms
+  /** The same by the phone's clock: "2026-12-27T10:00+05:30", or the day
+   * alone. Missing from PLANR 0.9. */
+  due?: string;
   allDay?: boolean;
   listId?: number | null;
   completed: boolean;
   repeat?: string | null;
+  early?: number; // minutes
+  rings?: boolean;
+  pinned?: boolean;
+  /** XPENC owns it. */
+  xpenc?: boolean;
 }
+export interface PAlarm {
+  id: number;
+  name: string;
+  time: string; // "07:00"
+  days?: number[]; // 1 = Monday … 7 = Sunday
+  date?: string;
+  on: boolean;
+  groupId?: number;
+  next?: string; // "2026-12-28T07:00", by the phone's clock
+  skips?: string;
+  snooze: number; // minutes, 0 = off
+  snoozeTimes: number;
+  volume: number;
+  sound: string;
+  startQuietly: boolean;
+  readAloud: boolean;
+  vibrate: boolean;
+  pattern: string;
+  stopBySums: boolean;
+  planAfter: boolean;
+}
+/** A condition or a step of a routine. AI apps read and write the same. */
+export interface PPart {
+  type: string;
+  [field: string]: Json | undefined;
+}
+export interface PRoutine {
+  id: number;
+  name: string;
+  on?: boolean; // missing: it is run by hand
+  running: boolean;
+  when: string;
+  then: string;
+  match: "all" | "any";
+  conditions: PPart[];
+  steps: PPart[];
+  putBack: boolean;
+  needs?: string[];
+}
+export interface PNote {
+  id: number;
+  title: string;
+  body: string;
+  updatedAt: number;
+  items?: { text: string; done: boolean }[];
+  pinned?: boolean;
+  /** Only its beginning is here. */
+  cut?: boolean;
+}
+/**
+ * What came after PLANR 0.9 is optional. Alarms, routines and names are only
+ * there while the user shares them.
+ */
 export interface PlanrSnapshot {
   format: "planr-ai";
   version: 1;
   updatedAt: number;
-  lists?: { id: number; name: string }[];
+  /** What this PLANR can do. Missing from PLANR 0.9. */
+  actions?: string[];
+  /** What it does without asking the user. */
+  without?: string[];
+  sees?: { reminders: boolean; alarms: boolean; names: boolean };
+  look?: { theme: string; mode: string };
+  lists?: { id: number; name: string; colour?: string }[];
   reminders: PReminder[];
-  notes?: { id: number; title: string; body: string; updatedAt: number }[];
+  alarms?: PAlarm[];
+  alarmGroups?: { id: number; name: string; on: boolean }[];
+  routines?: PRoutine[];
+  /** What a routine can use on this phone. */
+  routineKit?: {
+    oneTap?: string[];
+    places?: { ready: boolean; why?: string; names?: string[] };
+    devices?: { name: string; playsSound: boolean }[];
+    devicesWhy?: string;
+    networks?: string[];
+  };
+  notes?: PNote[];
 }
 
 /** A snapshot this version understands, or null. */
@@ -693,10 +778,16 @@ export function totals(s: XpencSnapshot, txs: XTransaction[], by: GroupBy) {
 
 export interface ReminderFilter {
   status?: "open" | "done" | "all";
-  fromMs?: number;
-  toMs?: number;
+  from?: string; // YYYY-MM-DD
+  to?: string;
   search?: string;
   listId?: number;
+}
+
+/** The day it is due: by the phone's clock, or in UTC if PLANR is 0.9. */
+function dueDay(r: PReminder): string | null {
+  return r.due?.slice(0, 10) ??
+    (r.dueAt == null ? null : new Date(r.dueAt).toISOString().slice(0, 10));
 }
 
 export function filterReminders(
@@ -710,10 +801,9 @@ export function filterReminders(
       if (status === "open" && r.completed) return false;
       if (status === "done" && !r.completed) return false;
       if (f.listId != null && r.listId !== f.listId) return false;
-      if (f.fromMs != null && (r.dueAt == null || r.dueAt < f.fromMs)) {
-        return false;
-      }
-      if (f.toMs != null && (r.dueAt == null || r.dueAt > f.toMs)) return false;
+      const day = dueDay(r);
+      if (f.from && (!day || day < f.from)) return false;
+      if (f.to && (!day || day > f.to)) return false;
       if (q && !`${r.title} ${r.notes ?? ""}`.toLowerCase().includes(q)) {
         return false;
       }

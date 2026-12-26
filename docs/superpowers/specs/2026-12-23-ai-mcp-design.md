@@ -14,7 +14,7 @@ still the only app that goes online.
 |---|---|
 | How the AI reads | **Snapshot upload.** XPENC and PLANR each hand CONECTR an "AI snapshot" (opt-in switch in each app, off by default). CONECTR uploads it to `ai_snapshots` after each change. The AI reads it any time, even with the phone off. |
 | Privacy of snapshots | Stored readable on the server (not end-to-end like ExoCloud), only the owner can read them (RLS), deleted when the switch goes off or the account is deleted. The website and both apps say so next to the switch. |
-| What the AI may change | **Propose, you approve.** Tools write `ai_requests` rows (`pending`). CONECTR brings them to the phone; XPENC/PLANR show each one and apply it only on the user's tap, then report `applied` / `rejected` / `failed`. Nothing changes unseen. |
+| What the AI may change | **Propose, you approve.** Tools write `ai_requests` rows (`pending`). CONECTR brings them to the phone; XPENC/PLANR show each one and apply it only on the user's tap, then report `applied` / `rejected` / `failed`. Nothing changes unseen. In PLANR the user can allow a kind of change beforehand (`without`, below): PLANR then does it by itself and says so in a notification. Deleting always asks. |
 | Which AI apps | Claude (claude.ai, desktop, mobile, Claude Code), ChatGPT and any MCP client. All sign in through **Supabase's OAuth 2.1 server** with dynamic client registration; the user approves each AI app on a consent page. |
 | Where the server runs | Supabase Edge Function `mcp` (Streamable HTTP, stateless), next to `github-token-refresh`. URL: `https://<ref>.supabase.co/functions/v1/mcp`. |
 | Consent page | `https://conectr.exosynk.com/oauth/consent` — a static page on the website using supabase-js (sign in with Google, email code or GitHub, then Approve / Deny). |
@@ -80,11 +80,67 @@ suggestions for an app that shares nothing.
 
 ```json
 {"format": "planr-ai", "version": 1, "updatedAt": 0,
- "lists":     [{"id": 1, "name": "XPENC"}],
- "reminders": [{"id": 4, "title": "Call bank", "notes": null, "dueAt": 0, "allDay": false,
-                "listId": null, "completed": false, "repeat": "none"}],
- "notes":     [{"id": 2, "title": "Ideas", "body": "…", "updatedAt": 0}]}
+ "actions": ["add_reminder", "add_alarm", "…"], "without": ["add_alarm"],
+ "sees": {"reminders": true, "alarms": true, "names": false},
+ "look": {"theme": "classic", "mode": "auto"},
+ "lists":     [{"id": 1, "name": "XPENC", "colour": "orange"}],
+ "reminders": [{"id": 4, "title": "Call bank", "notes": null, "dueAt": 0,
+                "due": "2026-12-27T10:00+05:30", "allDay": false, "listId": null,
+                "completed": false, "repeat": "none", "early": 30, "rings": true,
+                "pinned": true, "xpenc": true}],
+ "alarms":    [{"id": 1, "name": "Wake up", "time": "07:00", "days": [1, 2, 3, 4, 5],
+                "on": true, "groupId": 1, "next": "2026-12-28T07:00",
+                "snooze": 5, "snoozeTimes": 3, "volume": 70, "sound": "phone",
+                "startQuietly": true, "readAloud": false, "vibrate": true,
+                "pattern": "basic", "stopBySums": false, "planAfter": false}],
+ "alarmGroups": [{"id": 1, "name": "Work", "on": true}],
+ "routines":  [{"id": 1, "name": "Leaving home", "on": true, "running": false,
+                "when": "You leave Home, Mon to Fri", "then": "Wi-Fi off, then show today's plan",
+                "match": "all",
+                "conditions": [{"type": "place", "place": "Home", "there": false, "metres": 150},
+                               {"type": "days", "days": [1, 2, 3, 4, 5]}],
+                "steps": [{"type": "wifi", "on": false}, {"type": "todays_plan"}],
+                "putBack": true, "needs": ["Allow brightness and auto-rotate"]}],
+ "routineKit": {"oneTap": ["wifi", "bluetooth"],
+                "places": {"ready": true, "names": ["Home", "Office"]},
+                "devices": [{"name": "JBL Flip", "playsSound": true}],
+                "networks": ["Office"]},
+ "notes":     [{"id": 2, "title": "Ideas", "body": "…", "updatedAt": 0,
+                "items": [{"text": "Socks", "done": true}], "pinned": true, "cut": true}]}
 ```
+
+PLANR 0.9 writes only `lists`, `reminders` and `notes`, and only the first
+fields of each. Everything after that is optional, so `version` stays 1:
+
+- `actions`: what this PLANR can do. Missing: the four of 0.9
+  (`add_reminder`, `update_reminder`, `complete_reminder`, `add_note`). The
+  server offers nothing that the phone would drop, and says "ask the user to
+  update PLANR" instead.
+- `without`: the actions that PLANR does without asking. CONECTR doesn't
+  announce those: PLANR says it itself once it is done.
+- `sees`: what the user shares. What is off isn't in the snapshot. While
+  `names` is off, a place, device or network is a sign like `#1a2b3c4d` that
+  only this PLANR understands; it can be sent back.
+- `due`: `dueAt` by the phone's own clock, or a day alone when it lasts all
+  day. `xpenc`: it comes from XPENC and can only be changed there.
+- `days`: 1 = Monday … 7 = Sunday; an alarm for one day has `date` instead.
+  `skips`: the ring that is left out.
+- `routineKit`: what a routine can use on this phone, and what needs one tap
+  from the user. `places.why` and `devicesWhy` say what is missing.
+- `cut`: only the beginning of a long note is here.
+
+Conditions: `time` (`at`, or `from` and `to`; `days?`), `days` (`days`),
+`alarm_stopped` (`alarmId?`), `place` (`place`, `there?`, `metres?`),
+`device` (`device`, `connected?`), `wifi` (`network`, `connected?`),
+`charger` (`plugged?`), `by_hand` (alone).
+
+Steps: `wifi`, `bluetooth`, `do_not_disturb`, `auto_rotate` (`on`),
+`join_wifi` (`network`, `leaveAtEnd?`), `connect_device` (`device`), `sound`
+(`mode` on/vibrate/off), `media_volume`, `brightness` (`percent`),
+`alarm_group` (`group` or `groupId`, `on`), `message` (`text`),
+`todays_plan`, `open_app` (`app`).
+
+A password never goes in or out: `join_wifi` says only the network's name.
 
 ### Request actions (phase 2 applies them; phase 1 records them)
 
@@ -92,10 +148,21 @@ suggestions for an app that shares nothing.
 |---|---|---|
 | xpenc | `add_transaction` | `type` (expense/income/transfer), `amount` (minor), `date`, `accountId`, `toAccountId?`, `categoryId?`, `payee?`, `note?` |
 | xpenc | `add_reminder` | `title`, `amount?`, `direction` (pay/receive), `dueDate`, `notifyDaysBefore?` |
-| planr | `add_reminder` | `title`, `notes?`, `dueAt` (ms) or `date` + `allDay`, `listId?` |
-| planr | `complete_reminder` | `id` |
-| planr | `update_reminder` | `id`, any of `title`, `notes`, `dueAt` |
-| planr | `add_note` | `title`, `body` |
+| planr | `add_reminder`, `update_reminder` | `id`, `title`, `notes`, `dueAt` (ms) or `date` or `noDate`, `allDay`, `listId` (null: none) or `list` (a name; made if it isn't there), `repeat`, `early` (minutes), `rings`, `pinned` |
+| planr | `complete_reminder`, `reopen_reminder`, `delete_reminder` | `id` |
+| planr | `add_list`, `update_list`, `delete_list` | `id`, `name`, `colour` |
+| planr | `add_alarm`, `update_alarm` | `id`, `name`, `time`, `days` or `date`, `groupId` (null: none) or `group`, `on`, and the settings of `alarms` |
+| planr | `set_alarm_enabled` · `skip_alarm` · `delete_alarm` | `id`, `on` · `id`, `skip`, `date` · `id` |
+| planr | `add_alarm_group`, `update_alarm_group`, `set_alarm_group_enabled`, `delete_alarm_group` | `id`, `name`, `on` |
+| planr | `add_routine`, `update_routine` | `id`, `name`, `match`, `conditions`, `steps`, `putBack`, `on` |
+| planr | `set_routine_enabled` · `run_routine`, `stop_routine`, `delete_routine` | `id`, `on` · `id` |
+| planr | `add_note`, `update_note` | `id`, `title`, `body` or `items`, `updatedAt` (of the note that was read) |
+| planr | `append_note` · `pin_note`, `archive_note` · `delete_note` | `id`, `text` · `id`, `on` · `id` |
+| planr | `set_look` | `theme`, `mode` |
+
+In an update only what is given changes. The result says the id of what was
+made or changed (`reminderId`, `listId`, `alarmId`, `groupId`, `routineId`,
+`noteId`), or `error`.
 
 Each request carries `summary`, one line the phone shows ("Add expense
 ₹450 at Zomato on 20 Dec, HDFC → Food").
@@ -106,12 +173,21 @@ Read (`readOnlyHint`): `get_status`, `xpenc_accounts`, `xpenc_transactions`
 (date range, account, category, search, type, limit), `xpenc_spending`
 (totals by category / month / account / payee over a range), `xpenc_budgets`,
 `xpenc_auto_rules`, `xpenc_loans_goals`, `xpenc_people`, `xpenc_dues`,
-`planr_reminders` (open/done, range, search), `planr_notes` (search),
-`list_requests`.
+`planr_reminders` (open/done, range, search, list), `planr_alarms`,
+`planr_routines` (and what one can use on this phone), `planr_notes`
+(search), `list_requests`.
 
 Propose: `propose_xpenc_transaction`, `propose_xpenc_reminder`,
-`propose_planr_reminder`, `propose_planr_complete`, `propose_planr_update`,
-`propose_planr_note`, `cancel_request`.
+`propose_planr_reminder`, `propose_planr_update`, `propose_planr_list`,
+`propose_planr_alarm`, `propose_planr_alarm_change`,
+`propose_planr_alarm_group`, `propose_planr_routine`,
+`propose_planr_routine_change`, `propose_planr_note`,
+`propose_planr_note_change`, `propose_planr_look`, `cancel_request`.
+
+PLANR's are in `planr.ts`, apart from the server, so its tests cover them.
+Unknown places, devices, ids and combinations are refused there at once, with
+what would work, so that no suggestion waits on the phone for nothing. PLANR
+checks everything again itself.
 
 Every answer says how old the snapshot is; with none, it says which
 switch to turn on.

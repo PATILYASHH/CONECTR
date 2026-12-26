@@ -4,7 +4,8 @@
 // on conectr.exosynk.com/oauth/consent) and every tool runs as that user,
 // so RLS keeps it to their own rows. It reads the snapshots XPENC, PLANR,
 // ExoMaps and FITNS handed CONECTR (`ai_snapshots`) and proposes changes
-// (`ai_requests`) that happen only once the user accepts them on the phone.
+// (`ai_requests`) that happen only once the user accepts them on the phone,
+// or allowed them beforehand in PLANR.
 //
 // Design: docs/superpowers/specs/2026-12-23-ai-mcp-design.md
 //
@@ -33,17 +34,16 @@ import {
   asPlanr,
   asXpenc,
   checkFoodDay,
-  checkPlanrList,
   checkTransaction,
   describeDays,
   describeTransaction,
   type ExomapsSnapshot,
   filterPlaces,
-  filterReminders,
   filterTransactions,
   type FitnsSnapshot,
   foodSummary,
   isDay,
+  type Json,
   metres,
   money,
   type PlanrSnapshot,
@@ -52,15 +52,13 @@ import {
   summariseDays,
   summariseFood,
   summariseTrips,
+  ToolError,
   totals,
   transactionSummary,
   unknownExercises,
   type XpencSnapshot,
 } from "./lib.ts";
-
-type Json = string | number | boolean | null | {
-  [key: string]: Json | undefined;
-} | Json[];
+import { asksFirst, PLANR_READS, PLANR_SUGGESTS, suggest } from "./planr.ts";
 
 interface Database {
   public: {
@@ -114,18 +112,27 @@ interface Database {
   };
 }
 
-const VERSION = "0.1.0";
+const VERSION = "0.2.0";
 
 const INSTRUCTIONS =
-  `CONECTR connects you to the user's XPENC (offline money manager), PLANR (offline planner), ExoMaps (offline maps: saved places and location alarms, never live location) and FITNS (offline fitness: food, water, steps, sleep, weight and workouts).
+  `CONECTR connects you to the user's XPENC (offline money manager), PLANR (offline planner: reminders, alarms, routines that switch things on the phone, and notes), ExoMaps (offline maps: saved places and location alarms, never live location) and FITNS (offline fitness: food, water, steps, sleep, weight and workouts).
 - Reads come from a snapshot the apps upload through CONECTR; every answer says how old it is.
-- You cannot change anything directly. propose_* tools queue a suggestion that the user accepts or rejects on their phone; say so when you use them, and check list_requests later for the outcome.
+- You cannot change anything directly. propose_* tools queue a suggestion that the user accepts or rejects on their phone; say so when you use them, and check list_requests later for the outcome. Some the user allowed beforehand in PLANR: those happen by themselves, and the answer says so.
+- The phone fetches suggestions about every 15 minutes and whenever one of the apps is opened, so don't promise that something happens at once.
+- For PLANR's alarms and routines, call planr_alarms or planr_routines first: they give the ids, and what a routine can use on this phone.
 - When the user says what they ate, drank, weighed or trained, queue it with the matching propose_fitns_* tool. Estimate a food's calories and macros yourself if they don't give them.
 - Coordinates are WGS84 lat/lon in degrees; distances in metres.
 - Money is in minor units (paise/cents) in *Minor fields; amount fields are formatted text. Dates are YYYY-MM-DD.
 - Call get_status first if you're unsure what is shared.`;
 
 const APPS: App[] = ["xpenc", "planr", "exomaps", "fitns"];
+
+const NAMES: Record<App, string> = {
+  xpenc: "XPENC",
+  planr: "PLANR",
+  exomaps: "ExoMaps",
+  fitns: "FITNS",
+};
 
 const NOT_SHARED: Record<App, string> = {
   xpenc:
@@ -137,8 +144,6 @@ const NOT_SHARED: Record<App, string> = {
   fitns:
     'FITNS isn\'t shared with AI yet. In FITNS: Settings → CONECTR → "AI suggestions", then open FITNS once.',
 };
-
-class ToolError extends Error {}
 
 function text(value: unknown) {
   return {
@@ -160,6 +165,9 @@ const PROPOSE = {
   idempotentHint: false,
   openWorldHint: false,
 };
+
+/** The same for what can replace or delete something. */
+const CHANGE = { ...PROPOSE, destructiveHint: true };
 
 const day = z.string().describe("YYYY-MM-DD");
 
@@ -258,6 +266,8 @@ Deno.serve(
         action: string,
         payload: Json,
         summary: string,
+        /** Whether the app asks the user before it does it. */
+        asks = true,
       ) {
         const { data, error } = await supabase
           .from("ai_requests")
@@ -270,15 +280,24 @@ Deno.serve(
               "50 suggestions are already waiting on the phone. Ask the user to accept or reject some first.",
             );
           }
+          if (/ai_requests_payload_size/.test(error.message)) {
+            throw new ToolError(
+              "That is too long for one suggestion (16 KB). Split it up.",
+            );
+          }
           throw new ToolError(error.message);
         }
         return text({
           queued: summary,
           requestId: data.id,
           status: data.status,
-          next: `Waiting for the user to accept it in ${
-            app === "exomaps" ? "ExoMaps" : app.toUpperCase()
-          } on their phone. Nothing has changed yet.`,
+          next: asks
+            ? `Waiting for the user to accept it in ${
+              NAMES[app]
+            } on their phone. Nothing has changed yet.`
+            : `The user allowed this beforehand: ${
+              NAMES[app]
+            } does it by itself as soon as the phone has fetched it, and tells them. Nothing has changed yet.`,
         });
       }
 
@@ -316,7 +335,7 @@ Deno.serve(
             guard(async () => {
               const { data: snaps, error } = await supabase.from("ai_snapshots")
                 .select(
-                  "app, app_updated_at, uploaded_at, canSuggest:data->canSuggest",
+                  "app, app_updated_at, uploaded_at, canSuggest:data->canSuggest, sees:data->sees, without:data->without",
                 );
               if (error) throw new ToolError(error.message);
               const { count } = await supabase
@@ -333,6 +352,9 @@ Deno.serve(
                     canSuggest: s.canSuggest !== false,
                     dataAsOf: age(Date.parse(s.app_updated_at), now),
                     at: s.app_updated_at,
+                    // Only PLANR lets the user choose these.
+                    ...(s.sees && { youMaySee: s.sees }),
+                    ...(s.without && { happensWithoutAsking: s.without }),
                   }
                   : { app, shared: false, howToShare: NOT_SHARED[app] };
               });
@@ -566,81 +588,21 @@ Deno.serve(
 
           // ── PLANR reads ───────────────────────────────────────────────────
 
-          server.registerTool(
-            "planr_reminders",
-            {
-              title: "Find PLANR reminders",
-              description:
-                'Reminders, soonest first. Times are epoch ms and ISO; lists include "XPENC" for dues.',
-              inputSchema: z.object({
-                status: z.enum(["open", "done", "all"]).default("open"),
-                from: day.optional(),
-                to: day.optional(),
-                search: z.string().max(80).optional(),
-                listId: z.number().int().optional(),
-                limit: z.number().int().min(1).max(300).default(50),
+          for (const tool of PLANR_READS) {
+            server.registerTool(
+              tool.name,
+              {
+                title: tool.title,
+                description: tool.description,
+                inputSchema: tool.input,
+                annotations: READ,
+              },
+              guard(async (a: Record<string, unknown>) => {
+                const { s, note } = await planr();
+                return text({ note, ...tool.read(s, a) });
               }),
-              annotations: READ,
-            },
-            guard(async (a) => {
-              const { s, note } = await planr();
-              const lists = new Map((s.lists ?? []).map((l) => [l.id, l.name]));
-              const found = filterReminders(s, {
-                status: a.status,
-                search: a.search,
-                listId: a.listId,
-                fromMs: a.from ? Date.parse(`${a.from}T00:00:00Z`) : undefined,
-                toMs: a.to ? Date.parse(`${a.to}T23:59:59Z`) : undefined,
-              });
-              return text({
-                note,
-                matched: found.length,
-                lists: s.lists ?? [],
-                reminders: found.slice(0, a.limit).map((r) => ({
-                  id: r.id,
-                  title: r.title,
-                  ...(r.notes && { notes: r.notes }),
-                  ...(r.dueAt != null &&
-                    {
-                      due: new Date(r.dueAt).toISOString(),
-                      dueAt: r.dueAt,
-                      allDay: r.allDay ?? false,
-                    }),
-                  ...(r.listId != null &&
-                    { list: lists.get(r.listId) ?? r.listId }),
-                  ...(r.repeat && r.repeat !== "none" && { repeat: r.repeat }),
-                  completed: r.completed,
-                })),
-              });
-            }),
-          );
-
-          server.registerTool(
-            "planr_notes",
-            {
-              title: "Find PLANR notes",
-              description: "Notes, newest first, optionally matching a search.",
-              inputSchema: z.object({
-                search: z.string().max(80).optional(),
-                limit: z.number().int().min(1).max(100).default(20),
-              }),
-              annotations: READ,
-            },
-            guard(async (a) => {
-              const { s, note } = await planr();
-              const q = a.search?.toLowerCase();
-              const notes = (s.notes ?? [])
-                .filter((n) =>
-                  !q || `${n.title} ${n.body}`.toLowerCase().includes(q)
-                )
-                .sort((x, y) => y.updatedAt - x.updatedAt);
-              return text({
-                note,
-                matched: notes.length,
-                notes: notes.slice(0, a.limit),
-              });
-            }),
-          );
+            );
+          }
 
           // ── Suggestions ───────────────────────────────────────────────────
 
@@ -779,130 +741,30 @@ Deno.serve(
             }),
           );
 
-          server.registerTool(
-            "propose_planr_reminder",
-            {
-              title: "Suggest a PLANR reminder",
-              description:
-                "Queues a new reminder for the user to accept in PLANR. Give `at` (ISO date-time with offset) or `date` for an all-day one.",
-              inputSchema: z.object({
-                title: z.string().min(1).max(120),
-                notes: z.string().max(1000).optional(),
-                at: z.string().datetime({ offset: true }).optional().describe(
-                  "e.g. 2026-12-24T09:30:00+05:30",
-                ),
-                date: day.optional().describe("All-day reminder"),
-                listId: z.number().int().optional(),
-              }),
-              annotations: PROPOSE,
-            },
-            guard(async (a) => {
-              // Only while PLANR shares: without a snapshot CONECTR isn't
-              // fetching PLANR's suggestions, so this would wait for nobody.
-              const { s } = await planr();
-              const badList = checkPlanrList(s, a.listId);
-              if (badList) throw new ToolError(badList);
-              if (!a.at && !a.date) {
-                throw new ToolError(
-                  "Give `at` (date-time) or `date` (all-day).",
-                );
-              }
-              if (a.date && !isDay(a.date)) {
-                throw new ToolError("date must be YYYY-MM-DD");
-              }
-              const when = a.at ? new Date(a.at) : null;
-              const payload = {
-                title: a.title,
-                ...(a.notes && { notes: a.notes }),
-                ...(when
-                  ? { dueAt: when.getTime(), allDay: false }
-                  : { date: a.date!, allDay: true }),
-                ...(a.listId != null && { listId: a.listId }),
-              };
-              const whenText = a.at
-                ? a.at.replace("T", " ").slice(0, 16)
-                : `${shortDay(a.date!)} (all day)`;
-              return await propose(
-                "planr",
-                "add_reminder",
-                payload,
-                `New reminder: ${a.title} — ${whenText}`,
-              );
-            }),
-          );
-
-          server.registerTool(
-            "propose_planr_update",
-            {
-              title: "Suggest a change to a PLANR reminder",
-              description:
-                "Queues ticking off, renaming, rescheduling or re-noting a reminder (ids from planr_reminders).",
-              inputSchema: z.object({
-                id: z.number().int(),
-                complete: z.boolean().optional().describe("true ticks it off"),
-                title: z.string().min(1).max(120).optional(),
-                notes: z.string().max(1000).optional(),
-                at: z.string().datetime({ offset: true }).optional(),
-              }),
-              annotations: PROPOSE,
-            },
-            guard(async (a) => {
-              const { s } = await planr();
-              const r = s.reminders.find((r) => r.id === a.id);
-              if (!r) {
-                throw new ToolError(
-                  `No reminder with id ${a.id} — call planr_reminders for the ids.`,
-                );
-              }
-              if (a.complete) {
-                return propose(
+          for (const tool of PLANR_SUGGESTS) {
+            server.registerTool(
+              tool.name,
+              {
+                title: tool.title,
+                description: tool.description,
+                inputSchema: tool.input,
+                annotations: tool.changes ? CHANGE : PROPOSE,
+              },
+              guard(async (a: Record<string, unknown>) => {
+                // Only while PLANR shares: without a snapshot CONECTR isn't
+                // fetching PLANR's suggestions, so this would wait for nobody.
+                const { s } = await planr();
+                const { action, payload, summary } = suggest(tool, s, a, now);
+                return await propose(
                   "planr",
-                  "complete_reminder",
-                  { id: a.id },
-                  `Tick off: ${r.title}`,
+                  action,
+                  payload,
+                  summary,
+                  asksFirst(s, action),
                 );
-              }
-              const changes = {
-                ...(a.title && { title: a.title }),
-                ...(a.notes != null && { notes: a.notes }),
-                ...(a.at && { dueAt: new Date(a.at).getTime() }),
-              };
-              if (!Object.keys(changes).length) {
-                throw new ToolError("Nothing to change.");
-              }
-              const what = [
-                a.title && `rename to "${a.title}"`,
-                a.at && `move to ${a.at.replace("T", " ").slice(0, 16)}`,
-                a.notes != null && "new notes",
-              ]
-                .filter(Boolean).join(", ");
-              return propose("planr", "update_reminder", {
-                id: a.id,
-                ...changes,
-              }, `Change "${r.title}": ${what}`);
-            }),
-          );
-
-          server.registerTool(
-            "propose_planr_note",
-            {
-              title: "Suggest a PLANR note",
-              description:
-                "Queues a new note for the user to accept in PLANR — a plan, a list, a summary.",
-              inputSchema: z.object({
-                title: z.string().min(1).max(120),
-                body: z.string().min(1).max(8000),
               }),
-              annotations: PROPOSE,
-            },
-            guard(async (a) => {
-              await planr(); // Only while PLANR shares, as for reminders.
-              return await propose("planr", "add_note", {
-                title: a.title,
-                body: a.body,
-              }, `New note: ${a.title}`);
-            }),
-          );
+            );
+          }
 
           // ── ExoMaps ───────────────────────────────────────────────────────
 
