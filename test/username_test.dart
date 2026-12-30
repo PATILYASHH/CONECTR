@@ -35,6 +35,14 @@ void main() {
       expect(Username.formatError('a' * 31), isNotNull);
     });
 
+    test('holds a new name to the 20 characters the server takes', () {
+      expect(Username.formatError('a' * 20, isNew: true), isNull);
+      expect(
+        Username.formatError('a' * 21, isNew: true),
+        'At most 20 characters.',
+      );
+    });
+
     test('rejects every character the database check rejects', () {
       for (final bad in ['ya sh', 'yash!', 'yásh', 'ya-sh', 'ya.sh', 'Yash']) {
         expect(Username.formatError(bad), isNotNull, reason: bad);

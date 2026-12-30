@@ -39,7 +39,7 @@ class _UsernameScreenState extends ConsumerState<UsernameScreen> {
   void _onChanged(String _) {
     _debounce?.cancel();
     final name = _name;
-    final valid = Username.formatError(name) == null;
+    final valid = Username.formatError(name, isNew: true) == null;
     setState(() {
       _error = null;
       _availability = valid ? _Availability.checking : _Availability.unknown;
@@ -101,7 +101,7 @@ class _UsernameScreenState extends ConsumerState<UsernameScreen> {
   String? get _errorText {
     final name = _name;
     if (name.isEmpty) return null;
-    return Username.formatError(name) ??
+    return Username.formatError(name, isNew: true) ??
         (_availability == _Availability.taken ? '@$name is taken' : null);
   }
 
@@ -122,7 +122,7 @@ class _UsernameScreenState extends ConsumerState<UsernameScreen> {
       children: [
         const PageIntro(
           'Friends find you by this exact name, so pick one you\'d '
-          'share. ${Username.minLength}–${Username.maxLength} characters: '
+          'share. ${Username.minLength}–${Username.maxNewLength} characters: '
           'lowercase letters, numbers and _.',
         ),
         const SizedBox(height: 16),
@@ -132,7 +132,7 @@ class _UsernameScreenState extends ConsumerState<UsernameScreen> {
           enabled: !_saving,
           autocorrect: false,
           enableSuggestions: false,
-          maxLength: Username.maxLength,
+          maxLength: Username.maxNewLength,
           inputFormatters: usernameInputFormatters,
           decoration: InputDecoration(
             labelText: 'Username',

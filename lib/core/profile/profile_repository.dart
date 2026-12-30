@@ -22,9 +22,13 @@ class UsernameTakenException implements Exception {}
 /// a user read and write only their own row, so every call here is scoped
 /// to the signed-in user by the database itself, not by this class.
 class ProfileRepository {
+  /// [client] is for tests; the app uses the one Supabase was started with.
+  ProfileRepository({SupabaseClient? client}) : _given = client;
+
   static const _columns = 'id, username, display_name';
 
-  SupabaseClient get _client => Supabase.instance.client;
+  final SupabaseClient? _given;
+  SupabaseClient get _client => _given ?? Supabase.instance.client;
 
   /// Null if this account hasn't picked a username yet. In the ExoSynk
   /// project every account gets a profile row the moment it signs up, with
@@ -57,13 +61,14 @@ class ProfileRepository {
   Future<Profile> claimUsername(String username) async {
     final id = _client.auth.currentUser!.id;
     try {
+      // Read as a list, not with maybeSingle(): on a write that throws when
+      // no row matches, and it hides the error code checked below.
       final updated = await _client
           .from('profiles')
           .update({'username': username})
           .eq('id', id)
-          .select(_columns)
-          .maybeSingle();
-      if (updated != null) return Profile.fromJson(updated);
+          .select(_columns);
+      if (updated.isNotEmpty) return Profile.fromJson(updated.first);
       final row = await _client
           .from('profiles')
           .insert({'id': id, 'username': username})

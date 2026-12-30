@@ -47,7 +47,8 @@ Steps marked **Yash** need his own hands or his yes.
 5. `website/oauth/consent.html`: point `SUPABASE_URL` and the publishable key
    at Exosynk (two lines), and the MCP address in its text.
 6. **Yash:** change the repo secrets `SUPABASE_URL` and `SUPABASE_ANON_KEY`
-   to Exosynk's, then publish a release. Everyone signs in once more and
+   to Exosynk's, raise `Username.maxNewLength` to 30 (the old project only
+   takes 20), then publish a release. Everyone signs in once more and
    lands in the same account (same GitHub or Google account, same ID).
 7. **Yash:** reconnect the CONECTR connector in Claude/ChatGPT at the new
    MCP address.

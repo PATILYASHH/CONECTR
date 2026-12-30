@@ -8,6 +8,11 @@ class Username {
   static const minLength = 3;
   static const maxLength = 30;
 
+  /// The longest name someone can pick here. The old CONECTR project, still
+  /// the one in use, refuses more than 20 characters; this becomes
+  /// [maxLength] with the move to ExoSynk (docs/EXOSYNK_ACCOUNTS.md).
+  static const maxNewLength = 20;
+
   static final _allowed = RegExp(r'^[a-z0-9_]+$');
 
   /// What the user typed, in the form it's stored: trimmed, lowercase, no
@@ -18,8 +23,10 @@ class Username {
   }
 
   /// Why [username] (already [normalize]d) can't be used, or null if its
-  /// format is fine. Says nothing about whether it's taken.
-  static String? formatError(String username) {
+  /// format is fine. Says nothing about whether it's taken. A name being
+  /// picked, not looked up, is held to [maxNewLength].
+  static String? formatError(String username, {bool isNew = false}) {
+    final maxLength = isNew ? maxNewLength : Username.maxLength;
     if (username.length < minLength) return 'At least $minLength characters.';
     if (username.length > maxLength) return 'At most $maxLength characters.';
     if (!_allowed.hasMatch(username)) {
