@@ -24,9 +24,10 @@ class AppConfig {
 
   static bool get googleConfigured => googleWebClientId.isNotEmpty;
 
-  /// Must match an intent-filter in AndroidManifest.xml AND a redirect URL
+  /// Where GitHub sign-in and the link in a sign-in email come back to. Must
+  /// match an intent-filter in AndroidManifest.xml AND a redirect URL
   /// allow-listed in the Supabase project's Auth > URL Configuration.
-  static const githubOAuthRedirect = 'conectr://login-callback';
+  static const loginRedirect = 'conectr://login-callback';
 
   /// One private repo for every app's backups, a folder per app inside
   /// (see `SyncApp`).

@@ -24,6 +24,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:package_info_plus/package_info_plus.dart';
+import 'package:supabase_flutter/supabase_flutter.dart' show AuthState;
 
 /// Renders Connector's pages with made-up data: no Supabase, no plugins, no
 /// network. For checking that every page fits every phone.
@@ -33,6 +34,9 @@ const me = Profile(id: 'me', username: 'asha', displayName: 'Asha');
 class _Auth implements AuthService {
   @override
   String? get currentEmail => 'asha@example.com';
+
+  @override
+  Stream<AuthState> get onAuthStateChange => const Stream.empty();
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);

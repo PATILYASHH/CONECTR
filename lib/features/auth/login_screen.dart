@@ -18,6 +18,13 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   bool _launching = false;
   String? _error;
 
+  @override
+  void initState() {
+    super.initState();
+    // A link that failed may be what started the app.
+    _error = AuthService.linkErrorMessage(ref.read(authStateProvider).error);
+  }
+
   Future<void> _signInWithGoogle() async {
     setState(() {
       _launching = true;
@@ -49,6 +56,11 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
 
   @override
   Widget build(BuildContext context) {
+    ref.listen(authStateProvider, (_, state) {
+      final message = AuthService.linkErrorMessage(state.error);
+      if (message != null) setState(() => _error = message);
+    });
+
     return StepPage(
       picture: Image.asset(
         'assets/logo.png',

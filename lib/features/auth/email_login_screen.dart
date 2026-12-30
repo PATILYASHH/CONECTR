@@ -4,10 +4,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../core/providers.dart';
+import '../../core/supabase/auth_service.dart';
 import '../../core/widgets/app_page.dart';
 
-/// Two steps on one screen: email → code. Signing in swaps the gate
-/// underneath this route, so on success it just pops.
+/// Two steps on one screen: email → the link in it, or its code. Signing in
+/// swaps the gate underneath this route, so on success it just pops.
 class EmailLoginScreen extends ConsumerStatefulWidget {
   const EmailLoginScreen({super.key});
 
@@ -31,14 +32,14 @@ class _EmailLoginScreenState extends ConsumerState<EmailLoginScreen> {
     super.dispose();
   }
 
-  Future<void> _sendCode() async {
+  Future<void> _sendEmail() async {
     final email = _emailController.text.trim();
     if (!email.contains('@')) {
       setState(() => _error = 'Enter a valid email address.');
       return;
     }
     await _run(() async {
-      await ref.read(authServiceProvider).sendEmailCode(email);
+      await ref.read(authServiceProvider).sendSignInEmail(email);
       _codeController.clear();
       setState(() => _sentTo = email);
     });
@@ -51,10 +52,9 @@ class _EmailLoginScreenState extends ConsumerState<EmailLoginScreen> {
       setState(() => _error = 'Enter the code from the email.');
       return;
     }
-    await _run(() async {
-      await ref.read(authServiceProvider).verifyEmailCode(_sentTo!, code);
-      if (mounted) Navigator.of(context).pop();
-    });
+    await _run(
+      () => ref.read(authServiceProvider).verifyEmailCode(_sentTo!, code),
+    );
   }
 
   Future<void> _run(Future<void> Function() action) async {
@@ -77,12 +77,22 @@ class _EmailLoginScreenState extends ConsumerState<EmailLoginScreen> {
   Widget build(BuildContext context) {
     final sentTo = _sentTo;
 
+    // By link or by code, this is how either ends.
+    ref.listen(currentUserIdProvider, (_, userId) {
+      if (userId != null) Navigator.of(context).pop();
+    });
+    ref.listen(authStateProvider, (_, state) {
+      final message = AuthService.linkErrorMessage(state.error);
+      if (message != null) setState(() => _error = message);
+    });
+
     return AppPage(
       title: const Text('Email'),
       children: [
         if (sentTo == null) ...[
           const PageIntro(
-            "We'll email you a code. New here? This creates your account.",
+            "We'll email you a sign-in link. New here? This creates your "
+            'account.',
           ),
           const SizedBox(height: 16),
           TextField(
@@ -92,15 +102,18 @@ class _EmailLoginScreenState extends ConsumerState<EmailLoginScreen> {
             autofocus: true,
             enabled: !_busy,
             decoration: const InputDecoration(labelText: 'Email'),
-            onSubmitted: (_) => _sendCode(),
+            onSubmitted: (_) => _sendEmail(),
           ),
           const SizedBox(height: 16),
           FilledButton(
-            onPressed: _busy ? null : _sendCode,
-            child: Text(_busy ? 'Sending…' : 'Send code'),
+            onPressed: _busy ? null : _sendEmail,
+            child: Text(_busy ? 'Sending…' : 'Send email'),
           ),
         ] else ...[
-          PageIntro('Enter the code we sent to $sentTo.'),
+          PageIntro(
+            'We sent an email to $sentTo. Open the link in it on this phone. '
+            'If it has a code instead, enter that here.',
+          ),
           const SizedBox(height: 16),
           TextField(
             controller: _codeController,
@@ -108,7 +121,6 @@ class _EmailLoginScreenState extends ConsumerState<EmailLoginScreen> {
             autofillHints: const [AutofillHints.oneTimeCode],
             inputFormatters: [FilteringTextInputFormatter.digitsOnly],
             maxLength: 10,
-            autofocus: true,
             enabled: !_busy,
             decoration: const InputDecoration(
               labelText: 'Code',
@@ -123,8 +135,8 @@ class _EmailLoginScreenState extends ConsumerState<EmailLoginScreen> {
           ),
           const SizedBox(height: 8),
           TextButton(
-            onPressed: _busy ? null : _sendCode,
-            child: const Text('Send a new code'),
+            onPressed: _busy ? null : _sendEmail,
+            child: const Text('Send a new email'),
           ),
           TextButton(
             onPressed: _busy

@@ -48,9 +48,13 @@ final xpencInstalledProvider = FutureProvider<bool>((ref) {
 
 /// Supabase's own sign-in state — drives routing between the login screen
 /// and the rest of the app.
+///
+/// An error here is one thing that failed, like an expired sign-in link, not
+/// the end of the session: the state before it still holds. No retry, as
+/// listening again would only replay the same error.
 final authStateProvider = StreamProvider<AuthState>((ref) {
   return ref.watch(authServiceProvider).onAuthStateChange;
-});
+}, retry: (_, _) => null);
 
 /// The signed-in user's id, or null. Everything cached per account watches
 /// this rather than [authStateProvider] itself — which also fires on every

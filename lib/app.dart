@@ -46,6 +46,8 @@ class _Gate extends ConsumerWidget {
     final authState = ref.watch(authStateProvider);
 
     return authState.when(
+      // The sign-in pages say what went wrong; see [authStateProvider].
+      skipError: true,
       loading: () => const LoadingScreen(),
       error: (e, _) => ErrorScreen(message: '$e'),
       data: (state) {

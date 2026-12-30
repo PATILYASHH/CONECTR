@@ -18,11 +18,13 @@ import '../storage/secure_store.dart';
 /// [SecureStore]. Everything after that reads it from there, not from
 /// `supabase.auth.currentSession`.
 class AuthService {
-  AuthService(this._secureStore);
+  /// [auth] is for tests; the app uses the one Supabase was started with.
+  AuthService(this._secureStore, {GoTrueClient? auth}) : _given = auth;
 
   final SecureStore _secureStore;
 
-  GoTrueClient get _auth => Supabase.instance.client.auth;
+  final GoTrueClient? _given;
+  GoTrueClient get _auth => _given ?? Supabase.instance.client.auth;
 
   Stream<AuthState> get onAuthStateChange => _auth.onAuthStateChange;
 
@@ -56,9 +58,7 @@ class AuthService {
         if (!fresh) return;
         // A fresh token overwrites whatever couldn't be read.
         await _secureStore.setGithubToken(providerToken);
-        await _secureStore.setGithubRefreshToken(
-          session!.providerRefreshToken,
-        );
+        await _secureStore.setGithubRefreshToken(session!.providerRefreshToken);
         onSaved();
         return;
       }
@@ -68,9 +68,7 @@ class AuthService {
       // belongs with this access token; a restored one may carry an older,
       // spent one.
       if (fresh) {
-        await _secureStore.setGithubRefreshToken(
-          session!.providerRefreshToken,
-        );
+        await _secureStore.setGithubRefreshToken(session!.providerRefreshToken);
       }
       final login = _githubLogin(session!.user);
       if (login != null) {
@@ -108,7 +106,7 @@ class AuthService {
   Future<bool> signInWithGithub() {
     return _auth.signInWithOAuth(
       OAuthProvider.github,
-      redirectTo: AppConfig.githubOAuthRedirect,
+      redirectTo: AppConfig.loginRedirect,
       // `repo` scope is required to create the XPENC-BACKUP repo and push
       // to it. GitHub shows this scope on the consent screen by name.
       scopes: 'repo',
@@ -142,11 +140,42 @@ class AuthService {
     return "Couldn't sign in with Google: $error";
   }
 
-  /// Emails a 6-digit sign-in code. Creates the account on first use —
-  /// there's no separate sign-up. The code only appears in the email if
-  /// the Supabase "Magic Link" template includes `{{ .Token }}`.
-  Future<void> sendEmailCode(String email) {
-    return _auth.signInWithOtp(email: email, shouldCreateUser: true);
+  /// Emails a way to sign in. Creates the account on first use — there's no
+  /// separate sign-up. Supabase's own emails hold only a link, which comes
+  /// back to the app like GitHub's sign-in does; it works on the phone that
+  /// asked for it. There's a code for [verifyEmailCode] too once both the
+  /// "Magic Link" and "Confirm signup" templates include `{{ .Token }}`,
+  /// which a free Supabase project can only change with its own SMTP server.
+  Future<void> sendSignInEmail(String email) {
+    return _auth.signInWithOtp(
+      email: email,
+      emailRedirectTo: AppConfig.loginRedirect,
+      shouldCreateUser: true,
+    );
+  }
+
+  /// Why a link back to the app ([AppConfig.loginRedirect]) didn't sign in,
+  /// in words. Those arrive as errors on [onAuthStateChange], among others
+  /// that aren't the user's business: null for these.
+  static String? linkErrorMessage(Object? error) {
+    if (error is! AuthException) return null;
+    // The library puts a link's `error_code` in statusCode.
+    final codes = {error.code, error.statusCode};
+    if (codes.contains('otp_expired') ||
+        codes.contains('flow_state_expired') ||
+        codes.contains('flow_state_not_found')) {
+      return 'That link has expired or was already used. Send a new email.';
+    }
+    if (codes.contains('bad_code_verifier') ||
+        error.message.contains('Code verifier')) {
+      return "That link didn't match. Open the one in the newest email, on "
+          'the phone you asked for it on.';
+    }
+    if (codes.contains('access_denied')) return 'Sign-in was cancelled.';
+    if (error is AuthRetryableFetchException) {
+      return "Couldn't reach Connector's server. Check your connection.";
+    }
+    return null;
   }
 
   Future<void> verifyEmailCode(String email, String code) async {
@@ -165,7 +194,7 @@ class AuthService {
     if (hasGithub) return signInWithGithub();
     return _auth.linkIdentity(
       OAuthProvider.github,
-      redirectTo: AppConfig.githubOAuthRedirect,
+      redirectTo: AppConfig.loginRedirect,
       scopes: 'repo',
       authScreenLaunchMode: _authLaunchMode,
     );

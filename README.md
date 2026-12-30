@@ -113,7 +113,11 @@ To build it yourself, use **your own** project:
    (`https://<project-ref>.supabase.co/auth/v1/callback`).
 3. **Connect them**: in Supabase → Authentication → Providers → GitHub, paste
    the Client ID and Secret. Under URL Configuration, add
-   `conectr://login-callback` to the Redirect URLs.
+   `conectr://login-callback` to the Redirect URLs. The link in a sign-in
+   email comes back to the app through it too. To send a code as well, add
+   `{{ .Token }}` to both the "Magic Link" and "Confirm signup" email
+   templates; a free project can only edit those with its own SMTP server,
+   and Supabase's built-in one sends just a few emails an hour.
 
    Used a **GitHub App** instead of an OAuth App? Its sign-ins expire after
    8 hours unless you turn off "Expire user authorization tokens" in the
