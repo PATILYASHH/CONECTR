@@ -119,7 +119,7 @@ interface Database {
   };
 }
 
-const VERSION = "0.2.0";
+const VERSION = "0.3.0";
 
 const INSTRUCTIONS =
   `CONECTR connects you to the user's XPENC (offline money manager), PLANR (offline planner: reminders, alarms, routines that switch things on the phone, and notes), ExoMaps (offline maps: saved places and location alarms, never live location) and FITNS (offline fitness: food, water, steps, sleep, weight and workouts).
@@ -130,6 +130,7 @@ const INSTRUCTIONS =
 - When the user says what they ate, drank, weighed or trained, queue it with the matching propose_fitns_* tool. Estimate a food's calories and macros yourself if they don't give them.
 - Coordinates are WGS84 lat/lon in degrees; distances in metres.
 - XPENC has two kinds of budget: one limit per category, and the user's own named budgets ("2027"), each with its own categories and limits. They don't affect each other. To plan a new year or try something out, propose a new named budget; don't change the category ones unless asked.
+- To add a category or two, use propose_xpenc_categories; it can give them their limits as well.
 - Asked to design or set up a budget, or to sort out categories: look at xpenc_accounts (categories) and what was spent, agree on the plan with the user, then queue it once with propose_xpenc_budget_design. It makes the missing categories, the limits and a reusable template together.
 - Money is in minor units (paise/cents) in *Minor fields; amount fields are formatted text. Dates are YYYY-MM-DD.
 - Call get_status first if you're unsure what is shared.`;
@@ -180,8 +181,7 @@ const CHANGE = { ...PROPOSE, destructiveHint: true };
 
 const day = z.string().describe("YYYY-MM-DD");
 
-Deno.serve(
-  pipeline(
+const handle = pipeline(
     [withOAuthProtectedResource(), withSupabase<Database>({ auth: "user" })],
     async (req, { supabase }) => {
       const now = Date.now();
@@ -1510,5 +1510,12 @@ Deno.serve(
       );
       return await handler.fetch(req);
     },
-  ),
+  );
+
+// GET …/mcp/version says which version is live, without signing in: after a
+// deploy it's the only way to tell from outside. Raise VERSION with the tools.
+Deno.serve((req: Request) =>
+  req.method === "GET" && new URL(req.url).pathname.endsWith("/mcp/version")
+    ? Response.json({ version: VERSION })
+    : handle(req)
 );

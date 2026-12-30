@@ -194,6 +194,99 @@ export const XPENC_SUGGESTS: XpencTool[] = [
     },
   },
   {
+    name: "propose_xpenc_categories",
+    title: "Suggest new XPENC categories",
+    description:
+      "Queues one or more new categories or sub-categories, each with a limit if you give one. The limits go in the user's own budget budgetId, or in Monthly (the per-category limits) without it.",
+    module: "budgets",
+    moduleName: "Budgets",
+    action: "add_categories",
+    input: z.object({
+      categories: z.array(z.object({
+        ...look,
+        kind: z.enum(["expense", "income"]).default("expense"),
+        parentId: z.number().int().optional().describe(
+          "The main category it goes under; leave out for a main one",
+        ),
+        color: colour.optional().describe("Like #2563EB"),
+      })).min(1).max(20),
+      budgetId: z.number().int().optional().describe(
+        "From xpenc_plans (ownBudgets)",
+      ),
+    }),
+    make: (s, { categories, budgetId }) => {
+      if (!s.canAddCategories) {
+        throw new ToolError(
+          "This XPENC can't take new categories yet, so nothing was queued. The user needs to update XPENC and open it once.",
+        );
+      }
+      const budget = s.ownBudgets?.find((b) => b.id === budgetId);
+      if (budgetId != null && !budget) {
+        throw new ToolError(
+          `no budget with id ${budgetId} — call xpenc_plans for the ids`,
+        );
+      }
+      const seen = new Set<string>();
+      for (const c of categories) {
+        const key = (kind: string, parent: number | undefined, n: string) =>
+          `${kind}|${parent ?? ""}|${n.trim().toLowerCase()}`;
+        const mine = key(c.kind, c.parentId, c.name);
+        if (seen.has(mine)) throw new ToolError(`"${c.name}" is there twice`);
+        seen.add(mine);
+        const same = s.categories.find((x) =>
+          key(x.kind, x.parent ?? undefined, x.name) === mine
+        );
+        if (same) {
+          throw new ToolError(
+            `"${c.name}" is in XPENC already, with id ${same.id}`,
+          );
+        }
+        if (c.parentId != null) {
+          const main = s.categories.find((x) => x.id === c.parentId);
+          if (!main) {
+            throw new ToolError(
+              `no category with id ${c.parentId} — call xpenc_accounts for the ids`,
+            );
+          }
+          if (main.parent != null) {
+            throw new ToolError(
+              `"${main.name}" is a sub-category; pick a main one`,
+            );
+          }
+          if (main.kind !== c.kind) {
+            throw new ToolError(`"${main.name}" is for ${main.kind}`);
+          }
+          if (budget?.categories.some((b) => b.categoryId === main.id)) {
+            throw new ToolError(
+              `"${budget.name}" has "${main.name}", which already covers "${c.name}" — leave budgetId out`,
+            );
+          }
+        }
+        if (c.kind === "income" && c.limitMinor != null) {
+          throw new ToolError("budgets only count expenses");
+        }
+      }
+      const names = categories.map((c: { name: string }) => c.name).join(", ");
+      return {
+        payload: {
+          ...(budgetId != null && { budgetId }),
+          // deno-lint-ignore no-explicit-any
+          categories: categories.map((c: any) => ({
+            name: c.name,
+            kind: c.kind,
+            ...(c.parentId != null && { parentId: c.parentId }),
+            ...(c.emoji && { icon: `emoji:${c.emoji}` }),
+            ...(c.color && { color: c.color }),
+            ...(c.limitMinor != null && { limit: c.limitMinor }),
+          })),
+        },
+        summary: `New ${
+          categories.length === 1 ? "category" : "categories"
+        }: ${names}`,
+      };
+    },
+  },
+  {
     name: "propose_xpenc_account",
     title: "Suggest an XPENC account",
     description: "Queues a new cash, bank or prepaid account.",

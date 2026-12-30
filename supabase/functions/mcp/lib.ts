@@ -69,6 +69,8 @@ export interface XpencSnapshot {
   without?: string[];
   /** This XPENC takes a whole budget with its categories. */
   canDesign?: boolean;
+  /** And new categories on their own. */
+  canAddCategories?: boolean;
   accounts: XAccount[];
   categories: XCategory[];
   transactions: XTransaction[];

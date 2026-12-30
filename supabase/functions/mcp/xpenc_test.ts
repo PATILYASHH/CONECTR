@@ -87,6 +87,37 @@ Deno.test("an Auto payment starts today or later, wherever the phone is", () => 
   assertThrows(() => rule("2026-12-28"), Error, "today or later");
 });
 
+Deno.test("new categories, with their limits", () => {
+  const phone = { ...s, canAddCategories: true };
+  const add = (c: Record<string, unknown>, on = phone as typeof s) =>
+    make("propose_xpenc_categories", { categories: [c] }, on);
+  assertEquals(add({ name: "Subscriptions", emoji: "📺", limitMinor: 199900 }), {
+    payload: {
+      categories: [{
+        name: "Subscriptions",
+        kind: "expense",
+        icon: "emoji:📺",
+        limit: 199900,
+      }],
+    },
+    summary: "New category: Subscriptions",
+  });
+  add({ name: "Snacks", parentId: 3 });
+  const refused = (c: Record<string, unknown>, why: string) =>
+    assertThrows(() => add(c), Error, why);
+  refused({ name: "food " }, "id 3");
+  refused({ name: "X", parentId: 9 }, "no category");
+  refused({ name: "X", parentId: 3, kind: "income" }, "is for expense");
+  refused({ name: "X", kind: "income", limitMinor: 5 }, "only count expenses");
+  assertThrows(() => add({ name: "X" }, s), Error, "update");
+  assertThrows(() =>
+    make("propose_xpenc_categories", {
+      budgetId: 9,
+      categories: [{ name: "X" }],
+    }, phone)
+  );
+});
+
 Deno.test("a designed budget carries its categories and limits", () => {
   const phone = { ...s, canDesign: true };
   const design = (a: Record<string, unknown>, on = phone as typeof s) =>
