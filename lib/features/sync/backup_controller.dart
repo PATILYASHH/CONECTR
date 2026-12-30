@@ -106,7 +106,7 @@ class BackupController extends Notifier<BackupView> {
 
   Future<void> _onFirstOpen() async {
     // Notifications only matter once backup is set up — which this
-    // controller existing means (see `xpencStatusProvider`). Android asks at most once.
+    // controller existing means (see `appStatusProvider`). Android asks at most once.
     final settings = await ref.read(secureStoreProvider).getAutoSyncSettings();
     if (settings.anyOn) await AppNotifications.requestPermission();
     await checkOnOpen();

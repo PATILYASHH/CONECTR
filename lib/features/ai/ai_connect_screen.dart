@@ -7,9 +7,13 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/ai/ai_files.dart';
 import '../../core/ai/ai_sync.dart';
+import '../../core/apps/app_catalog.dart';
 import '../../core/config/app_config.dart';
 import '../../core/notifications/app_notifications.dart';
+import '../../core/widgets/app_icon.dart';
+import '../../core/widgets/app_page.dart';
 import '../../core/widgets/section.dart';
+import '../connections/xpenc_status.dart';
 
 /// CONECTR's MCP server: the address AI apps connect to.
 String get mcpServerUrl => '${AppConfig.supabaseUrl}/functions/v1/mcp';
@@ -91,224 +95,225 @@ class _AiConnectScreenState extends ConsumerState<AiConnectScreen> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final muted = theme.colorScheme.onSurfaceVariant;
     final states = ref.watch(aiAppStatesProvider).value;
     final url = mcpServerUrl;
 
-    return Scaffold(
-      body: CustomScrollView(
-        slivers: [
-          const SliverAppBar.large(title: Text('AI apps')),
-          SliverPadding(
-            padding: EdgeInsets.fromLTRB(
-              16,
-              0,
-              16,
-              32 + MediaQuery.of(context).padding.bottom,
+    return AppPage(
+      title: const Text('AI apps'),
+      children: [
+        const PageIntro(
+          'Connect Claude, ChatGPT or another AI app. It can then read what '
+          'your apps share, answer questions about your money, plans and '
+          'training, and suggest entries. Nothing changes in your apps until '
+          'you accept a suggestion.',
+        ),
+        Section(
+          title: 'Server address',
+          children: [
+            ListTile(
+              leading: const Icon(Icons.link),
+              title: SelectableText(
+                url,
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  fontFamily: 'monospace',
+                ),
+              ),
+              subtitle: const Text(
+                'Paste this into your AI app as a custom connector '
+                '(MCP server). It signs in with your CONECTR account.',
+              ),
+              trailing: IconButton(
+                tooltip: 'Copy',
+                icon: const Icon(Icons.copy),
+                onPressed: () => _copy(url, 'Address'),
+              ),
             ),
-            sliver: SliverList.list(
-              children: [
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 4),
-                  child: Text(
-                    'Connect Claude, ChatGPT or another AI app to CONECTR. It '
-                    'can then read what your apps share, answer questions '
-                    'about your money, plans and training, and suggest '
-                    'entries, reminders and meals. Nothing changes in your '
-                    'apps until you accept a suggestion.',
-                    style: theme.textTheme.bodyMedium?.copyWith(color: muted),
-                  ),
-                ),
-                Section(
-                  title: 'Server address',
-                  children: [
-                    ListTile(
-                      leading: const Icon(Icons.link),
-                      title: SelectableText(
-                        url,
-                        style: theme.textTheme.bodyMedium?.copyWith(
-                          fontFamily: 'monospace',
-                        ),
-                      ),
-                      subtitle: const Text(
-                        'Paste this into your AI app as a custom connector '
-                        '(MCP server). It signs in with your CONECTR account.',
-                      ),
-                      trailing: IconButton(
-                        tooltip: 'Copy',
-                        icon: const Icon(Icons.copy),
-                        onPressed: () => _copy(url, 'Address'),
-                      ),
-                    ),
-                  ],
-                ),
-                Section(
-                  title: '1 · Turn on sharing',
-                  children: [
-                    _AppTile(
-                      name: 'XPENC',
-                      where:
-                          'Settings → CONECTR → Share with AI through '
-                          'CONECTR',
-                      state: states?[AiApp.xpenc],
-                    ),
-                    _AppTile(
-                      name: 'PLANR',
-                      where:
-                          'Settings → Connected apps → Share with AI through '
-                          'CONECTR',
-                      state: states?[AiApp.planr],
-                    ),
-                    _AppTile(
-                      name: 'ExoMaps',
-                      where: 'Settings → CONECTR → Share with AI apps',
-                      state: states?[AiApp.exomaps],
-                    ),
-                    _AppTile(
-                      name: 'FITNS',
-                      where: 'Settings → CONECTR → AI suggestions',
-                      state: states?[AiApp.fitns],
-                    ),
-                  ],
-                ),
-                Section(
-                  title: '2 · Add CONECTR in your AI app',
-                  children: [
-                    _Steps(
-                      icon: Icons.auto_awesome_outlined,
-                      title: 'Claude (web, desktop and mobile)',
-                      steps: const [
-                        'On claude.ai, open Settings → Connectors.',
-                        'Tap "Add custom connector", name it CONECTR and '
-                            'paste the server address.',
-                        'Tap Connect, sign in with your CONECTR account and '
-                            'tap Allow.',
-                        'It then works in the Claude apps on all your '
-                            'devices.',
-                      ],
-                    ),
-                    _Steps(
-                      icon: Icons.chat_bubble_outline,
-                      title: 'ChatGPT',
-                      steps: const [
-                        'Open Settings → Apps & Connectors. Under Advanced, '
-                            'turn on developer mode if custom connectors are '
-                            'hidden.',
-                        'Create a connector, name it CONECTR, paste the '
-                            'server address and choose OAuth.',
-                        'Sign in with your CONECTR account and tap Allow.',
-                      ],
-                    ),
-                    _Steps(
-                      icon: Icons.terminal,
-                      title: 'Claude Code',
-                      steps: const [
-                        'Run the command below in a terminal.',
-                        'In Claude Code, type /mcp, choose conectr and sign '
-                            'in with your CONECTR account.',
-                      ],
-                      command:
-                          'claude mcp add --transport http conectr $url',
-                      onCopy: _copy,
-                    ),
-                    _Steps(
-                      icon: Icons.hub_outlined,
-                      title: 'Other AI apps',
-                      steps: const [
-                        'Any app that supports remote MCP servers '
-                            '(Streamable HTTP with OAuth sign-in) can connect: '
-                            'add a server with the address above.',
-                      ],
-                    ),
-                  ],
-                ),
-                Section(
-                  title: '3 · Ask, then accept',
-                  children: [
-                    ListTile(
-                      leading: const Icon(Icons.notifications_outlined),
-                      title: const Text(
-                        'Try "How much did I spend on food this month?", '
-                        '"Remind me to call the bank on Friday" or "I just '
-                        'had an ice cream".',
-                      ),
-                      subtitle: const Text(
-                        'Suggestions arrive as a notification. Accept them '
-                        'there, or in the app they are for.',
-                      ),
-                    ),
-                    ListTile(
-                      leading: const Icon(Icons.sync),
-                      title: const Text('Sync now'),
-                      subtitle: Text(switch (ref.watch(aiLastSyncProvider).value) {
-                        null => 'CONECTR also syncs by itself every 15 minutes',
-                        final last =>
-                          'Last: ${last.result} · ${_AppTile._ago(last.at)}\n'
-                              'CONECTR also syncs by itself every 15 minutes',
-                      }),
-                      trailing: _syncing
-                          ? const SizedBox.square(
-                              dimension: 20,
-                              child: CircularProgressIndicator(strokeWidth: 2),
-                            )
-                          : null,
-                      onTap: _syncing ? null : _syncNow,
-                    ),
-                  ],
-                ),
-                Section(
-                  title: 'Access',
-                  children: [
-                    ListTile(
-                      leading: const Icon(Icons.verified_user_outlined),
-                      title: const Text('AI apps you allowed'),
-                      subtitle: const Text(
-                        'See them and remove access. Turning sharing off in '
-                        'an app deletes the copy AI apps read.',
-                      ),
-                      trailing: const Icon(Icons.open_in_new, size: 20),
-                      onTap: () => launchUrl(
-                        Uri.parse(aiAccessUrl),
-                        mode: LaunchMode.externalApplication,
-                      ),
-                    ),
-                  ],
-                ),
+          ],
+        ),
+        Section(
+          title: '1. Turn on sharing',
+          children: [
+            _AppTile(
+              app: AppCatalog.xpenc,
+              where:
+                  'Settings → CONECTR → Share with AI through '
+                  'CONECTR',
+              state: states?[AiApp.xpenc],
+            ),
+            _AppTile(
+              app: AppCatalog.planr,
+              where:
+                  'Settings → Connected apps → Share with AI through '
+                  'CONECTR',
+              state: states?[AiApp.planr],
+            ),
+            _AppTile(
+              app: AppCatalog.exomaps,
+              where: 'Settings → CONECTR → Share with AI apps',
+              state: states?[AiApp.exomaps],
+            ),
+            _AppTile(
+              app: AppCatalog.fitns,
+              where: 'Settings → CONECTR → AI suggestions',
+              state: states?[AiApp.fitns],
+            ),
+          ],
+        ),
+        Section(
+          title: '2. Add CONECTR in your AI app',
+          children: [
+            _Steps(
+              icon: Icons.auto_awesome_outlined,
+              title: 'Claude (web, desktop and mobile)',
+              steps: const [
+                'On claude.ai, open Settings → Connectors.',
+                'Tap "Add custom connector", name it CONECTR and '
+                    'paste the server address.',
+                'Tap Connect, sign in with your CONECTR account and '
+                    'tap Allow.',
+                'It then works in the Claude apps on all your '
+                    'devices.',
               ],
             ),
-          ),
-        ],
-      ),
+            _Steps(
+              icon: Icons.chat_bubble_outline,
+              title: 'ChatGPT',
+              steps: const [
+                'Open Settings → Apps & Connectors. Under Advanced, '
+                    'turn on developer mode if custom connectors are '
+                    'hidden.',
+                'Create a connector, name it CONECTR, paste the '
+                    'server address and choose OAuth.',
+                'Sign in with your CONECTR account and tap Allow.',
+              ],
+            ),
+            _Steps(
+              icon: Icons.terminal,
+              title: 'Claude Code',
+              steps: const [
+                'Run the command below in a terminal.',
+                'In Claude Code, type /mcp, choose conectr and sign '
+                    'in with your CONECTR account.',
+              ],
+              command: 'claude mcp add --transport http conectr $url',
+              onCopy: _copy,
+            ),
+            _Steps(
+              icon: Icons.hub_outlined,
+              title: 'Other AI apps',
+              steps: const [
+                'Any app that supports remote MCP servers '
+                    '(Streamable HTTP with OAuth sign-in) can connect: '
+                    'add a server with the address above.',
+              ],
+            ),
+          ],
+        ),
+        Section(
+          title: '3. Ask, then accept',
+          children: [
+            ListTile(
+              leading: const Icon(Icons.notifications_outlined),
+              title: const Text(
+                'Try "How much did I spend on food this month?", '
+                '"Remind me to call the bank on Friday" or "I just '
+                'had an ice cream".',
+              ),
+              subtitle: const Text(
+                'Suggestions arrive as a notification. Accept them '
+                'there, or in the app they are for.',
+              ),
+            ),
+            ListTile(
+              leading: const Icon(Icons.sync),
+              title: const Text('Sync now'),
+              subtitle: Text(switch (ref.watch(aiLastSyncProvider).value) {
+                null => 'CONECTR also syncs by itself every 15 minutes',
+                final last =>
+                  'Last: ${last.result} · ${_AppTile._ago(last.at)}\n'
+                      'CONECTR also syncs by itself every 15 minutes',
+              }),
+              trailing: _syncing
+                  ? const SizedBox.square(
+                      dimension: 20,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : null,
+              onTap: _syncing ? null : _syncNow,
+            ),
+          ],
+        ),
+        Section(
+          title: 'Access',
+          children: [
+            ListTile(
+              leading: const Icon(Icons.verified_user_outlined),
+              title: const Text('AI apps you allowed'),
+              subtitle: const Text(
+                'See them and remove access. Turning sharing off in '
+                'an app deletes the copy AI apps read.',
+              ),
+              trailing: const Icon(Icons.open_in_new, size: 20),
+              onTap: () => launchUrl(
+                Uri.parse(aiAccessUrl),
+                mode: LaunchMode.externalApplication,
+              ),
+            ),
+          ],
+        ),
+      ],
     );
   }
 }
 
 class _AppTile extends StatelessWidget {
-  const _AppTile({required this.name, required this.where, this.state});
+  const _AppTile({required this.app, required this.where, this.state});
 
-  final String name;
+  final LinkedApp app;
   final String where;
   final AiAppState? state;
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
     final s = state;
     final sharing = s != null && s.inUse && !s.off;
     final status = switch (s) {
       null => '',
       _ when !s.inUse => 'Not turned on yet',
       _ when s.off => 'Off',
-      _ when s.uploadedAt == 0 => 'On · waiting to upload',
-      _ => 'On · last shared ${_ago(s.uploadedAt)}',
+      _ when s.uploadedAt == 0 => 'On, waiting to upload',
+      _ => 'On, last shared ${_ago(s.uploadedAt)}',
     };
-    return ListTile(
-      leading: Icon(
-        sharing ? Icons.check_circle : Icons.radio_button_unchecked,
-        color: sharing ? Theme.of(context).colorScheme.primary : null,
+    return Padding(
+      padding: const EdgeInsets.all(16),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          AppIcon(app: app, size: 36),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(app.name, style: theme.textTheme.titleMedium),
+                const SizedBox(height: 2),
+                StatusLine(
+                  tone: sharing ? StatusTone.ok : StatusTone.off,
+                  text: status,
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  'In ${app.name}: $where',
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
       ),
-      title: Text(name),
-      subtitle: Text('$status\nIn $name: $where'),
-      isThreeLine: true,
     );
   }
 
@@ -346,7 +351,7 @@ class _Steps extends StatelessWidget {
       title: Text(title),
       shape: const Border(),
       collapsedShape: const Border(),
-      childrenPadding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+      childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
       expandedCrossAxisAlignment: CrossAxisAlignment.start,
       children: [
         for (var i = 0; i < steps.length; i++)

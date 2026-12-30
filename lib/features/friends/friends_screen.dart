@@ -9,6 +9,7 @@ import '../../core/format/when.dart';
 import '../../core/notifications/app_notifications.dart';
 import '../../core/providers.dart';
 import '../../core/shared/shared_sync.dart';
+import '../../core/widgets/app_page.dart';
 import '../../core/widgets/section.dart';
 import '../../core/widgets/user_avatar.dart';
 import 'find_friend_screen.dart';
@@ -29,63 +30,44 @@ class FriendsScreen extends ConsumerWidget {
     final username = ref.watch(myProfileProvider).value?.username;
     final overview = friends.value;
 
-    return Scaffold(
-      body: RefreshIndicator(
-        onRefresh: () => runFriendsAction(
-          context,
-          () => ref.read(friendsControllerProvider.notifier).refresh(),
-        ),
-        child: CustomScrollView(
-          physics: const AlwaysScrollableScrollPhysics(),
-          slivers: [
-            SliverAppBar.large(
-              title: const Text('Friends'),
-              actions: [
-                IconButton(
-                  tooltip: 'Find a friend',
-                  icon: const Icon(Icons.person_add_alt_1_outlined),
-                  onPressed: () => _openFind(context),
-                ),
-                PopupMenuButton<void>(
-                  tooltip: 'More',
-                  itemBuilder: (_) => [
-                    PopupMenuItem<void>(
-                      onTap: () => _freshStart(context, ref),
-                      child: const ListTile(
-                        contentPadding: EdgeInsets.zero,
-                        leading: Icon(Icons.restart_alt),
-                        title: Text('Fresh start'),
-                        subtitle: Text('Fix shared entries stuck in XPENC'),
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-            SliverPadding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 32),
-              sliver: SliverList.list(
-                children: [
-                  _SearchPill(onTap: () => _openFind(context)),
-                  if (overview != null)
-                    ..._lists(context, overview)
-                  else if (friends.hasError)
-                    _ErrorCard(
-                      message: friendsErrorMessage(friends.error!),
-                      onRetry: () => ref.invalidate(friendsControllerProvider),
-                    )
-                  else
-                    const Padding(
-                      padding: EdgeInsets.all(48),
-                      child: Center(child: CircularProgressIndicator()),
-                    ),
-                  if (username != null) _MyUsername(username: username),
-                ],
+    return AppPage(
+      title: const Text('Friends'),
+      actions: [
+        PopupMenuButton<void>(
+          tooltip: 'More',
+          itemBuilder: (_) => [
+            PopupMenuItem<void>(
+              onTap: () => _freshStart(context, ref),
+              child: const ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: Icon(Icons.restart_alt),
+                title: Text('Fresh start'),
+                subtitle: Text('Fix shared entries stuck in XPENC'),
               ),
             ),
           ],
         ),
+      ],
+      onRefresh: () => runFriendsAction(
+        context,
+        () => ref.read(friendsControllerProvider.notifier).refresh(),
       ),
+      children: [
+        _SearchPill(onTap: () => _openFind(context)),
+        if (overview != null)
+          ..._lists(context, overview)
+        else if (friends.hasError)
+          _ErrorCard(
+            message: friendsErrorMessage(friends.error!),
+            onRetry: () => ref.invalidate(friendsControllerProvider),
+          )
+        else
+          const Padding(
+            padding: EdgeInsets.all(48),
+            child: Center(child: CircularProgressIndicator()),
+          ),
+        if (username != null) _MyUsername(username: username),
+      ],
     );
   }
 
@@ -160,15 +142,15 @@ Future<void> _freshStart(BuildContext context, WidgetRef ref) async {
   ).freshStart();
   ref.invalidate(sharedEntriesProvider);
   final message = switch (outcome) {
-    SharedSyncOutcome.synced => cancelled == 0
-        ? 'Done — everything read again. Open XPENC to see it.'
-        : 'Done — ${cancelled == 1 ? '1 waiting change' : '$cancelled waiting changes'} '
-              'cancelled, everything read again. Open XPENC to see it.',
+    SharedSyncOutcome.synced =>
+      cancelled == 0
+          ? 'Done — everything read again. Open XPENC to see it.'
+          : 'Done — ${cancelled == 1 ? '1 waiting change' : '$cancelled waiting changes'} '
+                'cancelled, everything read again. Open XPENC to see it.',
     SharedSyncOutcome.unavailable =>
       "Can't reach the server right now — nothing was changed. Try again "
           'when you\'re online.',
-    SharedSyncOutcome.busy =>
-      'A sync is still running. Try again in a minute.',
+    SharedSyncOutcome.busy => 'A sync is still running. Try again in a minute.',
     SharedSyncOutcome.signedOut => 'Sign in first.',
   };
   messenger
@@ -177,9 +159,8 @@ Future<void> _freshStart(BuildContext context, WidgetRef ref) async {
 }
 
 void _openFind(BuildContext context) {
-  Navigator.of(
-    context,
-  ).push(MaterialPageRoute<void>(builder: (_) => const FindFriendScreen()));
+  Navigator.of(context)
+      .push(MaterialPageRoute<void>(builder: (_) => const FindFriendScreen()));
 }
 
 class _SearchPill extends StatelessWidget {
@@ -195,16 +176,17 @@ class _SearchPill extends StatelessWidget {
       child: InkWell(
         onTap: onTap,
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
           child: Row(
             children: [
               Icon(Icons.search, color: muted),
               const SizedBox(width: 12),
-              Text(
-                'Find by username',
-                style: Theme.of(
-                  context,
-                ).textTheme.bodyLarge?.copyWith(color: muted),
+              Expanded(
+                child: Text(
+                  'Find a friend by username',
+                  style: Theme.of(context).textTheme.bodyLarge
+                      ?.copyWith(color: muted),
+                ),
               ),
             ],
           ),
@@ -228,11 +210,13 @@ class _EmptyCard extends StatelessWidget {
         child: Padding(
           padding: const EdgeInsets.all(24),
           child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               const Icon(Icons.people_outline, size: 48),
               const SizedBox(height: 16),
               Text(
                 'No friends yet',
+                textAlign: TextAlign.center,
                 style: theme.textTheme.titleLarge?.copyWith(
                   fontWeight: FontWeight.w600,
                 ),
@@ -330,6 +314,11 @@ class _IncomingTileState extends ConsumerState<_IncomingTile> {
           const SizedBox(width: 4),
           IconButton.filled(
             tooltip: 'Accept',
+            // Said here: a ListTile gives its buttons its own icon colour,
+            // which on this one is black on black.
+            style: IconButton.styleFrom(
+              foregroundColor: Theme.of(context).colorScheme.onPrimary,
+            ),
             onPressed: _busy ? null : () => _respond(accept: true),
             icon: const Icon(Icons.check),
           ),

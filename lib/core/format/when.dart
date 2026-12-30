@@ -28,3 +28,17 @@ String formatWhen(DateTime time, {DateTime? now}) {
   }
   return DateFormat.yMMMd().format(local);
 }
+
+/// [formatWhen] inside a sentence: "backed up today, 9:40 AM".
+String formatWhenInline(DateTime time, {DateTime? now}) {
+  final when = formatWhen(time, now: now);
+  for (final word in const ['Just', 'Today', 'Yesterday']) {
+    if (when.startsWith(word)) {
+      return when.toLowerCase().replaceAllMapped(
+        RegExp(r'\b[ap]m\b'),
+        (m) => m[0]!.toUpperCase(),
+      );
+    }
+  }
+  return when;
+}

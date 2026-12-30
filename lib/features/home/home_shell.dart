@@ -50,7 +50,9 @@ class _HomeShellState extends ConsumerState<HomeShell>
         ref.read(backupControllerProvider(app).notifier).checkOnOpen();
       }
     }
-    ref.invalidate(appInstalledProvider);
+    ref
+      ..invalidate(packageInstalledProvider)
+      ..invalidate(appFlowsProvider);
   }
 
   @override
@@ -60,6 +62,11 @@ class _HomeShellState extends ConsumerState<HomeShell>
     final tab = ref.watch(homeTabProvider);
     final requests = ref.watch(
       friendsControllerProvider.select((f) => f.value?.incoming.length ?? 0),
+    );
+    final count = Text(
+      '$requests',
+      // Any larger and it covers the icon it sits on.
+      textScaler: MediaQuery.textScalerOf(context).clamp(maxScaleFactor: 1.2),
     );
 
     return Scaffold(
@@ -85,12 +92,12 @@ class _HomeShellState extends ConsumerState<HomeShell>
           NavigationDestination(
             icon: Badge(
               isLabelVisible: requests > 0,
-              label: Text('$requests'),
+              label: count,
               child: const Icon(Icons.people_outline),
             ),
             selectedIcon: Badge(
               isLabelVisible: requests > 0,
-              label: Text('$requests'),
+              label: count,
               child: const Icon(Icons.people),
             ),
             label: 'Friends',

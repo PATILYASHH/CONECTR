@@ -6,6 +6,7 @@ import '../../core/friends/friends_failure.dart';
 import '../../core/profile/profile_repository.dart';
 import '../../core/profile/username.dart';
 import '../../core/profile/username_input.dart';
+import '../../core/widgets/app_page.dart';
 import '../../core/widgets/user_avatar.dart';
 import 'friends_controller.dart';
 import 'run_friends_action.dart';
@@ -77,74 +78,69 @@ class _FindFriendScreenState extends ConsumerState<FindFriendScreen> {
     final theme = Theme.of(context);
     final found = _found;
 
-    return Scaffold(
-      appBar: AppBar(title: const Text('Find a friend')),
-      body: ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          TextField(
-            controller: _controller,
-            autofocus: true,
-            autocorrect: false,
-            enableSuggestions: false,
-            maxLength: Username.maxLength,
-            inputFormatters: usernameInputFormatters,
-            textInputAction: TextInputAction.search,
-            decoration: InputDecoration(
-              prefixText: '@',
-              hintText: 'username',
-              helperText: 'Their exact username — ask them for it.',
-              errorText: _formatError,
-              suffixIcon: IconButton(
-                tooltip: 'Search',
-                icon: const Icon(Icons.search),
-                onPressed: _searching ? null : _search,
-              ),
+    return AppPage(
+      title: const Text('Find a friend'),
+      children: [
+        // Room for the field's border under the title.
+        const SizedBox(height: 4),
+        TextField(
+          controller: _controller,
+          autofocus: true,
+          autocorrect: false,
+          enableSuggestions: false,
+          maxLength: Username.maxLength,
+          inputFormatters: usernameInputFormatters,
+          textInputAction: TextInputAction.search,
+          decoration: InputDecoration(
+            prefixText: '@',
+            hintText: 'username',
+            helperText: 'Their exact username — ask them for it.',
+            errorText: _formatError,
+            suffixIcon: IconButton(
+              tooltip: 'Search',
+              icon: const Icon(Icons.search),
+              onPressed: _searching ? null : _search,
             ),
-            onChanged: _onChanged,
-            onSubmitted: (_) => _search(),
           ),
-          const SizedBox(height: 16),
-          if (_searching)
-            const Padding(
-              padding: EdgeInsets.all(32),
-              child: Center(child: CircularProgressIndicator()),
-            )
-          else if (_error != null)
-            Text(
-              _error!,
-              textAlign: TextAlign.center,
-              style: TextStyle(color: theme.colorScheme.error),
-            )
-          else if (found != null)
-            _ResultCard(profile: found)
-          else if (_searched != null)
-            Card(
-              child: Padding(
-                padding: const EdgeInsets.all(20),
-                child: Column(
-                  children: [
-                    const Icon(Icons.person_search_outlined, size: 40),
-                    const SizedBox(height: 12),
-                    Text(
-                      'No one is called @$_searched',
-                      style: theme.textTheme.titleMedium?.copyWith(
-                        fontWeight: FontWeight.w600,
-                      ),
+          onChanged: _onChanged,
+          onSubmitted: (_) => _search(),
+        ),
+        const SizedBox(height: 16),
+        if (_searching)
+          const Padding(
+            padding: EdgeInsets.all(32),
+            child: Center(child: CircularProgressIndicator()),
+          )
+        else if (_error != null)
+          ErrorText(_error!)
+        else if (found != null)
+          _ResultCard(profile: found)
+        else if (_searched != null)
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(20),
+              child: Column(
+                children: [
+                  const Icon(Icons.person_search_outlined, size: 40),
+                  const SizedBox(height: 12),
+                  Text(
+                    'No one is called @$_searched',
+                    style: theme.textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.w600,
                     ),
-                    const SizedBox(height: 4),
-                    Text(
-                      'Check the spelling — it has to match exactly.',
-                      style: theme.textTheme.bodyMedium?.copyWith(
-                        color: theme.colorScheme.onSurfaceVariant,
-                      ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    'Check the spelling — it has to match exactly.',
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
                     ),
-                  ],
-                ),
+                  ),
+                ],
               ),
             ),
-        ],
-      ),
+          ),
+      ],
     );
   }
 }
@@ -195,7 +191,10 @@ class _ResultCardState extends ConsumerState<_ResultCard> {
     final link = overview?.linkWith(profile.id);
 
     final Widget action = switch (relation) {
-      Relation.self => const Chip(label: Text("That's you")),
+      Relation.self => const OutlinedButton(
+        onPressed: null,
+        child: Text("That's you"),
+      ),
       Relation.friend => const OutlinedButton(
         onPressed: null,
         child: Text('Friends'),
@@ -218,16 +217,24 @@ class _ResultCardState extends ConsumerState<_ResultCard> {
 
     return Card(
       child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 8),
-        child: ListTile(
-          leading: UserAvatar(username: profile.username),
-          title: Text('@${profile.username}'),
-          subtitle: Text(
-            relation == Relation.incoming
-                ? 'Already asked to be your friend'
-                : profile.displayName ?? 'On Connector',
-          ),
-          trailing: action,
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: UserAvatar(username: profile.username),
+              title: Text('@${profile.username}'),
+              subtitle: Text(
+                relation == Relation.incoming
+                    ? 'Already asked to be your friend'
+                    : profile.displayName ?? 'On Connector',
+              ),
+            ),
+            const SizedBox(height: 8),
+            // Under the name, never beside it: a long name keeps its room.
+            action,
+          ],
         ),
       ),
     );

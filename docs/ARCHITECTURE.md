@@ -155,7 +155,9 @@ builds the file              keeps exomaps/trips.json       the way, nearby plac
 
 ## NFCC: NFC tags that log into XPENC and FITNS
 
-[NFCC](https://github.com/PATILYASHH/NFCC) turns an NFC sticker into a
+NFCC has been called [ORBTR](https://github.com/PATILYASHH/ORBTR) since its
+1.8, and Connector's pages say so. Its package name, `NfccProvider` and
+`filesDir/nfcc/` keep the old name, and so does this section. It turns an NFC sticker into a
 shortcut. A tag set up as a **CONECTR log** asks for an expense in XPENC,
 food in FITNS or water in FITNS when it's tapped. NFCC never writes into
 either app: a tap becomes the same kind of suggestion an AI app makes
@@ -222,7 +224,7 @@ The rules live in `lib/core/backup/sync_rules.dart`, with tests in
 `test/sync_rules_test.dart`.
 
 **Auto-sync** (Settings → Auto-sync) runs as a WorkManager job: every ~15 min
-for "After every XPENC backup", otherwise hourly, and whenever Connector
+for "After every new backup", otherwise hourly, and whenever Connector
 opens.
 
 ## Friends and shared entries

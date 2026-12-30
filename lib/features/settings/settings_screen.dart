@@ -13,6 +13,7 @@ import '../../core/notifications/app_notifications.dart';
 import '../../core/apps/sync_app.dart';
 import '../../core/providers.dart';
 import '../../core/theme/theme_mode.dart';
+import '../../core/widgets/app_page.dart';
 import '../../core/widgets/section.dart';
 import '../../core/widgets/user_avatar.dart';
 import '../ai/ai_connect_screen.dart';
@@ -47,248 +48,228 @@ class SettingsScreen extends ConsumerWidget {
     final themeMode = ref.watch(themeModeProvider);
     final backupReady = connected && folders.values.any((f) => f != null);
 
-    return Scaffold(
-      body: CustomScrollView(
-        slivers: [
-          const SliverAppBar.large(title: Text('Settings')),
-          SliverPadding(
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 32),
-            sliver: SliverList.list(
-              children: [
-                Section(
-                  title: 'Account',
-                  children: [
-                    ListTile(
-                      leading: UserAvatar(username: username),
-                      title: Text(
-                        username == null ? 'Your account' : '@$username',
-                      ),
-                      subtitle: email == null ? null : Text(email),
-                    ),
-                  ],
-                ),
-                Section(
-                  title: 'Auto-sync',
-                  children: [
-                    ListTile(
-                      leading: const Icon(Icons.schedule),
-                      title: const Text('Auto-backup'),
-                      subtitle: Text(settings.autoBackup.label),
-                      enabled: backupReady,
-                      onTap: () => _pickAutoBackup(context, ref, settings),
-                    ),
-                    SwitchListTile(
-                      secondary: const Icon(Icons.downloading),
-                      title: const Text('Auto-pull'),
-                      subtitle: const Text(
-                        'Get newer backups from your other phones',
-                      ),
-                      value: settings.autoPull,
-                      onChanged: backupReady
-                          ? (on) => _save(ref, settings.copyWith(autoPull: on))
-                          : null,
-                    ),
-                    ListTile(
-                      leading: const Icon(Icons.smartphone),
-                      title: const Text('This phone'),
-                      subtitle: Text(
-                        deviceName == null
-                            ? '…'
-                            : '$deviceName — shown on your other phones',
-                      ),
-                      onTap: deviceName == null
-                          ? null
-                          : () => _rename(context, ref, deviceName),
-                    ),
-                  ],
-                ),
-                Section(
-                  title: 'Backup storage',
-                  children: [
-                    ListTile(
-                      leading: Icon(destination?.icon ?? Icons.cloud_off),
-                      title: Text(destination?.label ?? 'Not chosen yet'),
-                      subtitle: Text(switch (destination) {
-                        null => 'Choose where your apps back up',
-                        BackupDestination.github =>
-                          connected
-                              ? '${login == null ? '' : '@$login · '}'
-                                    '${AppConfig.backupRepoName} · one private repo, a folder per app'
-                              : 'Not connected on this phone',
-                        BackupDestination.googleDrive =>
-                          driveEmail == null
-                              ? 'Not connected on this phone'
-                              : '$driveEmail · ${AppConfig.backupRepoName} folder',
-                        BackupDestination.exoCloud =>
-                          connected
-                              ? 'End-to-end encrypted · free during beta'
-                              : 'Locked on this phone',
-                      }),
-                      trailing: const Icon(Icons.chevron_right),
-                      onTap: () => Navigator.of(context).push(
-                        MaterialPageRoute<void>(
-                          builder: (_) =>
-                              const ChooseDestinationScreen(changing: true),
-                        ),
-                      ),
-                    ),
-                    if (destination == BackupDestination.github &&
-                        connected &&
-                        login != null)
-                      ListTile(
-                        leading: const Icon(Icons.open_in_new),
-                        title: const Text('Open the repo'),
-                        onTap: () => launchUrl(
-                          Uri.parse(
-                            'https://github.com/$login/'
-                            '${AppConfig.backupRepoName}',
-                          ),
-                          mode: LaunchMode.externalApplication,
-                        ),
-                      ),
-                    if (destination == BackupDestination.googleDrive &&
-                        driveEmail != null)
-                      ListTile(
-                        leading: const Icon(Icons.open_in_new),
-                        title: const Text('Open in Google Drive'),
-                        onTap: () => _openDriveFolder(ref),
-                      ),
-                    if (destination == BackupDestination.exoCloud && connected)
-                      ListTile(
-                        leading: const Icon(Icons.key_outlined),
-                        title: const Text('Show recovery key'),
-                        subtitle: const Text(
-                          'Needed to restore on a new phone',
-                        ),
-                        onTap: () => _showRecoveryKey(context, ref),
-                      ),
-                    for (final MapEntry(key: app, value: uri)
-                        in folders.entries)
-                      if (uri != null)
-                        ListTile(
-                          leading: const Icon(Icons.folder_open),
-                          title: Text('${app.name} backup folder'),
-                          subtitle: Text(_folderLabel(uri)),
-                          trailing: const Icon(Icons.chevron_right),
-                          onTap: () => _changeFolder(ref, app),
-                        ),
-                  ],
-                ),
-                Section(
-                  title: 'AI apps',
-                  children: [
-                    ListTile(
-                      leading: const Icon(Icons.auto_awesome_outlined),
-                      title: const Text('Connect to Claude, ChatGPT & more'),
-                      subtitle: const Text('MCP server address and setup'),
-                      trailing: const Icon(Icons.chevron_right),
-                      onTap: () => Navigator.of(context).push(
-                        MaterialPageRoute<void>(
-                          builder: (_) => const AiConnectScreen(),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                Section(
-                  title: 'Appearance',
-                  children: [
-                    ListTile(
-                      leading: const Icon(Icons.contrast),
-                      title: const Text('Theme'),
-                      subtitle: Text(themeMode.label),
-                      trailing: const Icon(Icons.chevron_right),
-                      onTap: () => _pickTheme(context, ref, themeMode),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 24),
-                _AboutCard(version: version),
-                Section(
-                  title: 'ExoSynk Labs',
-                  children: [
-                    _LinkTile(
-                      icon: Icons.language,
-                      title: 'Website',
-                      subtitle: 'exosynk.com',
-                      url: Links.exosynk,
-                    ),
-                    _LinkTile(
-                      icon: Icons.apps_outlined,
-                      title: 'More from ExoSynk Labs',
-                      subtitle: 'XPENC, FITNS, PLANR and more',
-                      url: Links.exosynkLabs,
-                    ),
-                    _LinkTile(
-                      icon: Icons.groups_outlined,
-                      title: 'ExoSynk Labs on GitHub',
-                      subtitle: 'github.com/ExoSynkLabs',
-                      url: Links.exosynkLabsGithub,
-                    ),
-                  ],
-                ),
-                Section(
-                  title: 'Help & feedback',
-                  children: [
-                    _LinkTile(
-                      icon: Icons.code,
-                      title: 'Source code',
-                      subtitle: 'Open source on GitHub',
-                      url: Links.source,
-                    ),
-                    _LinkTile(
-                      icon: Icons.system_update_outlined,
-                      title: 'Check for updates',
-                      subtitle: 'Latest release on GitHub',
-                      url: Links.releases,
-                    ),
-                    _LinkTile(
-                      icon: Icons.bug_report_outlined,
-                      title: 'Report a bug',
-                      url: Links.reportBug,
-                    ),
-                    _LinkTile(
-                      icon: Icons.lightbulb_outline,
-                      title: 'Request a feature',
-                      url: Links.requestFeature,
-                    ),
-                    ListTile(
-                      leading: const Icon(Icons.description_outlined),
-                      title: const Text('Open-source licences'),
-                      trailing: const Icon(Icons.chevron_right),
-                      onTap: () => showLicensePage(
-                        context: context,
-                        applicationName: 'CONECTR',
-                        applicationVersion: version,
-                        applicationLegalese:
-                            'Made by ExoSynk Labs · MIT License',
-                      ),
-                    ),
-                  ],
-                ),
-                Section(
-                  children: [
-                    ListTile(
-                      leading: Icon(
-                        Icons.logout,
-                        color: Theme.of(context).colorScheme.error,
-                      ),
-                      title: Text(
-                        'Sign out',
-                        style: TextStyle(
-                          color: Theme.of(context).colorScheme.error,
-                        ),
-                      ),
-                      onTap: () => _signOut(context, ref),
-                    ),
-                  ],
-                ),
-              ],
+    return AppPage(
+      title: const Text('Settings'),
+      children: [
+        Section(
+          title: 'Account',
+          children: [
+            ListTile(
+              leading: UserAvatar(username: username),
+              title: Text(username == null ? 'Your account' : '@$username'),
+              subtitle: email == null ? null : Text(email),
             ),
-          ),
-          const SliverToBoxAdapter(child: _Footer()),
-        ],
-      ),
+          ],
+        ),
+        Section(
+          title: 'Auto-sync',
+          children: [
+            ListTile(
+              leading: const Icon(Icons.schedule),
+              title: const Text('Auto-backup'),
+              subtitle: Text(settings.autoBackup.label),
+              enabled: backupReady,
+              onTap: () => _pickAutoBackup(context, ref, settings),
+            ),
+            SwitchListTile(
+              secondary: const Icon(Icons.downloading),
+              title: const Text('Auto-pull'),
+              subtitle: const Text('Get newer backups from your other phones'),
+              value: settings.autoPull,
+              onChanged: backupReady
+                  ? (on) => _save(ref, settings.copyWith(autoPull: on))
+                  : null,
+            ),
+            ListTile(
+              leading: const Icon(Icons.smartphone),
+              title: const Text('This phone'),
+              subtitle: Text(
+                deviceName == null
+                    ? '…'
+                    : '$deviceName — shown on your other phones',
+              ),
+              onTap: deviceName == null
+                  ? null
+                  : () => _rename(context, ref, deviceName),
+            ),
+          ],
+        ),
+        Section(
+          title: 'Backup storage',
+          children: [
+            ListTile(
+              leading: Icon(destination?.icon ?? Icons.cloud_off),
+              title: Text(destination?.label ?? 'Not chosen yet'),
+              subtitle: Text(switch (destination) {
+                null => 'Choose where your apps back up',
+                BackupDestination.github =>
+                  connected
+                      ? '${login == null ? '' : '@$login · '}'
+                            '${AppConfig.backupRepoName} · one private repo, a folder per app'
+                      : 'Not connected on this phone',
+                BackupDestination.googleDrive =>
+                  driveEmail == null
+                      ? 'Not connected on this phone'
+                      : '$driveEmail · ${AppConfig.backupRepoName} folder',
+                BackupDestination.exoCloud =>
+                  connected
+                      ? 'End-to-end encrypted · free during beta'
+                      : 'Locked on this phone',
+              }),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => const ChooseDestinationScreen(changing: true),
+                ),
+              ),
+            ),
+            if (destination == BackupDestination.github &&
+                connected &&
+                login != null)
+              ListTile(
+                leading: const Icon(Icons.open_in_new),
+                title: const Text('Open the repo'),
+                onTap: () => launchUrl(
+                  Uri.parse(
+                    'https://github.com/$login/'
+                    '${AppConfig.backupRepoName}',
+                  ),
+                  mode: LaunchMode.externalApplication,
+                ),
+              ),
+            if (destination == BackupDestination.googleDrive &&
+                driveEmail != null)
+              ListTile(
+                leading: const Icon(Icons.open_in_new),
+                title: const Text('Open in Google Drive'),
+                onTap: () => _openDriveFolder(ref),
+              ),
+            if (destination == BackupDestination.exoCloud && connected)
+              ListTile(
+                leading: const Icon(Icons.key_outlined),
+                title: const Text('Show recovery key'),
+                subtitle: const Text('Needed to restore on a new phone'),
+                onTap: () => _showRecoveryKey(context, ref),
+              ),
+            for (final MapEntry(key: app, value: uri) in folders.entries)
+              if (uri != null)
+                ListTile(
+                  leading: const Icon(Icons.folder_open),
+                  title: Text('${app.name} backup folder'),
+                  subtitle: Text(_folderLabel(uri)),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => _changeFolder(ref, app),
+                ),
+          ],
+        ),
+        Section(
+          title: 'AI apps',
+          children: [
+            ListTile(
+              leading: const Icon(Icons.auto_awesome_outlined),
+              title: const Text('Connect to Claude, ChatGPT & more'),
+              subtitle: const Text('MCP server address and setup'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => const AiConnectScreen(),
+                ),
+              ),
+            ),
+          ],
+        ),
+        Section(
+          title: 'Appearance',
+          children: [
+            ListTile(
+              leading: const Icon(Icons.contrast),
+              title: const Text('Theme'),
+              subtitle: Text(themeMode.label),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => _pickTheme(context, ref, themeMode),
+            ),
+          ],
+        ),
+        const SizedBox(height: 24),
+        _AboutCard(version: version),
+        Section(
+          title: 'ExoSynk Labs',
+          children: [
+            _LinkTile(
+              icon: Icons.language,
+              title: 'Website',
+              subtitle: 'exosynk.com',
+              url: Links.exosynk,
+            ),
+            _LinkTile(
+              icon: Icons.apps_outlined,
+              title: 'More from ExoSynk Labs',
+              subtitle: 'XPENC, PLANR, FITNS and more',
+              url: Links.exosynkLabs,
+            ),
+            _LinkTile(
+              icon: Icons.groups_outlined,
+              title: 'ExoSynk Labs on GitHub',
+              subtitle: 'github.com/ExoSynkLabs',
+              url: Links.exosynkLabsGithub,
+            ),
+          ],
+        ),
+        Section(
+          title: 'Help & feedback',
+          children: [
+            _LinkTile(
+              icon: Icons.code,
+              title: 'Source code',
+              subtitle: 'Open source on GitHub',
+              url: Links.source,
+            ),
+            _LinkTile(
+              icon: Icons.system_update_outlined,
+              title: 'Check for updates',
+              subtitle: 'Latest release on GitHub',
+              url: Links.releases,
+            ),
+            _LinkTile(
+              icon: Icons.bug_report_outlined,
+              title: 'Report a bug',
+              url: Links.reportBug,
+            ),
+            _LinkTile(
+              icon: Icons.lightbulb_outline,
+              title: 'Request a feature',
+              url: Links.requestFeature,
+            ),
+            ListTile(
+              leading: const Icon(Icons.description_outlined),
+              title: const Text('Open-source licences'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => showLicensePage(
+                context: context,
+                applicationName: 'CONECTR',
+                applicationVersion: version,
+                applicationLegalese: 'Made by ExoSynk Labs · MIT License',
+              ),
+            ),
+          ],
+        ),
+        Section(
+          children: [
+            ListTile(
+              leading: Icon(
+                Icons.logout,
+                color: Theme.of(context).colorScheme.error,
+              ),
+              title: Text(
+                'Sign out',
+                style: TextStyle(color: Theme.of(context).colorScheme.error),
+              ),
+              onTap: () => _signOut(context, ref),
+            ),
+          ],
+        ),
+        const _Footer(),
+      ],
     );
   }
 }
@@ -514,7 +495,7 @@ class _AboutCard extends StatelessWidget {
             const SizedBox(height: 12),
             Text(
               'The online companion for offline-first apps. Your apps stay '
-              'offline; CONECTR backs them up to your own GitHub and syncs '
+              'offline; CONECTR backs them up where you choose and syncs '
               'them across your phones.',
               textAlign: TextAlign.center,
               style: theme.textTheme.bodyMedium?.copyWith(
@@ -567,7 +548,7 @@ class _Footer extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return Padding(
-      padding: const EdgeInsets.fromLTRB(24, 0, 24, 40),
+      padding: const EdgeInsets.fromLTRB(8, 20, 8, 0),
       child: Text(
         'CONECTR is an ExoSynk Labs project.\n'
         'Free and open source under the MIT License.',

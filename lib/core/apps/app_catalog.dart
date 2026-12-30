@@ -1,65 +1,91 @@
-import 'package:flutter/material.dart';
-
 import 'sync_app.dart';
 
-/// An offline-first app Connector can be the online half of.
+/// An app Connector works with. Listed on the Connections tab and, once
+/// it's on this phone or connected, on the Dashboard.
 class LinkedApp {
   const LinkedApp({
     required this.id,
     required this.name,
     required this.tagline,
-    required this.icon,
-    required this.available,
+    required this.packageName,
     this.syncApp,
+    this.download,
   });
-
-  /// What Connector backs up for it; null while it's on the way.
-  final SyncApp? syncApp;
 
   final String id;
   final String name;
   final String tagline;
-  final IconData icon;
+  final String packageName;
 
-  /// False while the app is still on the way — shown as "Coming soon".
-  final bool available;
+  /// What Connector backs up for it. Null for an app that only passes
+  /// things to the others through Connector (see `AppFlows`).
+  final SyncApp? syncApp;
+
+  /// Where to get it; null while it isn't released.
+  final String? download;
+
+  /// Its own launcher icon.
+  String get icon => 'assets/apps/$id.png';
 }
 
+/// Every app that has Connector's side built in. An app belongs here once
+/// it talks to Connector, not before: its row must lead somewhere.
 class AppCatalog {
-  static const xpenc = LinkedApp(
+  static final xpenc = LinkedApp(
     id: 'xpenc',
     name: 'XPENC',
     tagline: 'Offline money manager',
-    icon: Icons.account_balance_wallet_outlined,
-    available: true,
+    packageName: SyncApp.xpenc.packageName,
     syncApp: SyncApp.xpenc,
+    download: 'https://github.com/PATILYASHH/XPENC/releases/latest',
   );
 
-  static const fitns = LinkedApp(
-    id: 'fitns',
-    name: 'FITNS',
-    tagline: 'Workouts and food · gets walks and rides from ExoMaps',
-    icon: Icons.fitness_center,
-    available: true,
-    syncApp: SyncApp.fitns,
-  );
-
-  static const planr = LinkedApp(
+  static final planr = LinkedApp(
     id: 'planr',
     name: 'PLANR',
-    tagline: 'Planner · gets XPENC dues as reminders',
-    icon: Icons.event_note_outlined,
-    available: true,
+    tagline: 'Offline day planner',
+    packageName: SyncApp.planr.packageName,
     syncApp: SyncApp.planr,
+    download: 'https://github.com/PATILYASHH/PLANR/releases/latest',
   );
 
-  static const all = [xpenc, planr, fitns];
-  static final available = [
+  static final fitns = LinkedApp(
+    id: 'fitns',
+    name: 'FITNS',
+    tagline: 'Offline workouts, food and steps',
+    packageName: SyncApp.fitns.packageName,
+    syncApp: SyncApp.fitns,
+    download: 'https://github.com/Parthmagdum/FITNS/releases/latest',
+  );
+
+  static const exomaps = LinkedApp(
+    id: 'exomaps',
+    name: 'ExoMaps',
+    tagline: 'Offline maps, places and trips',
+    packageName: 'com.exosynk.exomaps',
+  );
+
+  /// Called NFCC until 1.8, and still under that name everywhere the two
+  /// apps meet: its package, `NfccProvider`, `filesDir/nfcc/`.
+  static const orbtr = LinkedApp(
+    id: 'orbtr',
+    name: 'ORBTR',
+    tagline: 'NFC tags that log for you',
+    packageName: 'com.nfccontrol.nfcc_mobile',
+    download: 'https://github.com/PATILYASHH/ORBTR/releases/latest',
+  );
+
+  static final all = [xpenc, planr, fitns, exomaps, orbtr];
+
+  /// Connector backs these up and syncs them.
+  static final backedUp = [
     for (final a in all)
-      if (a.available) a,
+      if (a.syncApp != null) a,
   ];
-  static final comingSoon = [
+
+  /// These pass things to the other apps through Connector.
+  static final passingOn = [
     for (final a in all)
-      if (!a.available) a,
+      if (a.syncApp == null) a,
   ];
 }

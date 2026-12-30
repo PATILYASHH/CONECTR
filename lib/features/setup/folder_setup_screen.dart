@@ -1,8 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/apps/app_catalog.dart';
 import '../../core/apps/sync_app.dart';
 import '../../core/providers.dart';
+import '../../core/widgets/app_icon.dart';
+import '../../core/widgets/app_page.dart';
 import '../../core/widgets/open_xpenc_button.dart';
 
 class FolderSetupScreen extends ConsumerStatefulWidget {
@@ -40,44 +43,31 @@ class _FolderSetupScreenState extends ConsumerState<FolderSetupScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        title: Text('Connect to ${widget.app.name}'),
-        // The folder only exists after a first backup in the app.
-        actions: [OpenAppButton(app: widget.app)],
-      ),
-      body: Padding(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            const Icon(Icons.folder_open, size: 64),
-            const SizedBox(height: 16),
-            Text(
-              'One-time setup',
-              style: Theme.of(context).textTheme.headlineSmall,
-              textAlign: TextAlign.center,
-            ),
-            const SizedBox(height: 8),
-            Text(widget.app.folderSetupHint, textAlign: TextAlign.center),
-            const SizedBox(height: 32),
-            FilledButton.icon(
-              onPressed: _picking ? null : _pickFolder,
-              icon: const Icon(Icons.folder),
-              label: Text(_picking ? 'Opening…' : 'Choose the folder'),
-            ),
-            if (_error != null) ...[
-              const SizedBox(height: 16),
-              Text(
-                _error!,
-                style: const TextStyle(color: Colors.red),
-                textAlign: TextAlign.center,
-              ),
-            ],
-          ],
+    final app = widget.app;
+    final linked = AppCatalog.all.firstWhere((a) => a.syncApp == app);
+    final installed = ref.watch(appInstalledProvider(app)).value ?? false;
+    return StepPage(
+      title: 'Connect ${app.name}',
+      picture: AppIcon(app: linked, size: 72),
+      heading: 'Choose its backup folder',
+      text: app.folderSetupHint,
+      error: _error,
+      children: [
+        FilledButton.icon(
+          onPressed: _picking ? null : _pickFolder,
+          icon: const Icon(Icons.folder_open),
+          label: Text(_picking ? 'Opening…' : 'Choose the folder'),
         ),
-      ),
+        // The folder only exists after a first backup in the app.
+        if (installed) ...[
+          const SizedBox(height: 12),
+          OutlinedButton.icon(
+            onPressed: () => openApp(context, linked),
+            icon: const Icon(Icons.open_in_new),
+            label: Text('Open ${app.name}'),
+          ),
+        ],
+      ],
     );
   }
 }

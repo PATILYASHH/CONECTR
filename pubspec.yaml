@@ -85,6 +85,8 @@ flutter:
 
   assets:
     - assets/logo.png
+    # The icons of the apps Connector works with (see AppCatalog).
+    - assets/apps/
 
   # To add assets to your application, add an assets section, like this:
   # assets:

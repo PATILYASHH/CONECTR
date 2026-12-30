@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/exocloud/exocloud_crypto.dart';
 import '../../core/providers.dart';
+import '../../core/widgets/app_page.dart';
 import 'choose_destination_screen.dart';
 
 /// ExoCloud's key on this phone. The account's first phone makes the key
@@ -15,30 +16,33 @@ class ExoCloudKeyScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final settings = ref.watch(accountSettingsProvider);
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('ExoCloud'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).push(
-              MaterialPageRoute<void>(
-                builder: (_) => const ChooseDestinationScreen(changing: true),
-              ),
+    return AppPage(
+      title: const Text('ExoCloud'),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).push(
+            MaterialPageRoute<void>(
+              builder: (_) => const ChooseDestinationScreen(changing: true),
             ),
-            child: const Text('Change'),
           ),
-        ],
-      ),
-      body: settings.when(
-        loading: () => const Center(child: CircularProgressIndicator()),
-        error: (e, _) => _Retry(
-          message: "Couldn't reach ExoCloud. Check your connection.",
-          onRetry: () => ref.invalidate(accountSettingsProvider),
+          child: const Text('Change'),
         ),
-        data: (s) => s.exoCloudKeyCheck == null
-            ? const _CreateKey()
-            : _EnterKey(check: s.exoCloudKeyCheck!),
-      ),
+      ],
+      children: [
+        settings.when(
+          loading: () => const Padding(
+            padding: EdgeInsets.all(48),
+            child: Center(child: CircularProgressIndicator()),
+          ),
+          error: (e, _) => _Retry(
+            message: "Couldn't reach ExoCloud. Check your connection.",
+            onRetry: () => ref.invalidate(accountSettingsProvider),
+          ),
+          data: (s) => s.exoCloudKeyCheck == null
+              ? const _CreateKey()
+              : _EnterKey(check: s.exoCloudKeyCheck!),
+        ),
+      ],
     );
   }
 }
@@ -84,17 +88,15 @@ class _CreateKeyState extends ConsumerState<_CreateKey> {
     final theme = Theme.of(context);
     final muted = theme.colorScheme.onSurfaceVariant;
     final recovery = ExoCloudCrypto.toRecoveryKey(_key);
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(24, 8, 24, 32),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         const Icon(Icons.key_outlined, size: 48),
         const SizedBox(height: 16),
         Text(
           'Save your recovery key',
           textAlign: TextAlign.center,
-          style: theme.textTheme.headlineSmall?.copyWith(
-            fontWeight: FontWeight.w600,
-          ),
+          style: theme.textTheme.headlineSmall,
         ),
         const SizedBox(height: 12),
         Text(
@@ -171,17 +173,15 @@ class _EnterKeyState extends ConsumerState<_EnterKey> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(24, 8, 24, 32),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         const Icon(Icons.lock_open_outlined, size: 48),
         const SizedBox(height: 16),
         Text(
           'Enter your recovery key',
           textAlign: TextAlign.center,
-          style: theme.textTheme.headlineSmall?.copyWith(
-            fontWeight: FontWeight.w600,
-          ),
+          style: theme.textTheme.headlineSmall,
         ),
         const SizedBox(height: 12),
         Text(

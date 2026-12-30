@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-/// The top-left sync icon. Spins while anything is syncing — including the
+/// The sync icon. Spins while anything is syncing — including the
 /// automatic check when the app opens — so there's always a visible sign
 /// that work is happening.
 class SyncIconButton extends StatefulWidget {
@@ -8,8 +8,10 @@ class SyncIconButton extends StatefulWidget {
     super.key,
     required this.spinning,
     required this.onPressed,
+    this.color,
   });
 
+  final Color? color;
   final bool spinning;
   final VoidCallback onPressed;
 
@@ -53,6 +55,7 @@ class _SyncIconButtonState extends State<SyncIconButton>
   Widget build(BuildContext context) {
     return IconButton(
       tooltip: 'Sync now',
+      color: widget.color,
       // Not disabled while spinning — a greyed-out spinner reads as broken.
       onPressed: widget.spinning ? () {} : widget.onPressed,
       icon: RotationTransition(

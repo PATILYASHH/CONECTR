@@ -33,7 +33,7 @@ Backup, sync across phones, and friends, so your apps never need the internet th
 | [PLANR](https://github.com/PATILYASHH/PLANR) | Planner app | ✅ Supported · XPENC dues as reminders, backup & sync |
 | [ExoMaps](https://github.com/PATILYASHH/ExoMaps) | Offline maps | ✅ Supported · saved places, location alarms and (if you turn it on) trip stats for AI apps; same ExoSynk account and friends for encrypted location sharing |
 | [FITNS](https://github.com/Parthmagdum/FITNS) | Offline fitness: workouts, food, water, steps | ✅ Supported from 1.8 · backup & sync, food and workouts for AI apps, walks and rides from ExoMaps |
-| [NFCC](https://github.com/PATILYASHH/NFCC) | NFC tag automations | ✅ Supported · tap a tag to log an expense in XPENC, or food or water in FITNS (you accept it in the app) |
+| [ORBTR](https://github.com/PATILYASHH/ORBTR) (was NFCC) | NFC tag automations | ✅ Supported · tap a tag to log an expense in XPENC, or food or water in FITNS (you accept it in the app) |
 
 ## Highlights
 
@@ -43,7 +43,7 @@ Backup, sync across phones, and friends, so your apps never need the internet th
   - **GitHub** — a private `XPENC-BACKUP` repo in *your* account, with full history. For developers.
 - 📱 **Sync across phones.** Pull the latest backup onto another phone, and XPENC takes it in by itself.
 - 🛡️ **Never overwrites newer data.** Uploads are fast-forward only: a phone never pushes over another phone's backup it hasn't taken in yet.
-- ⏱️ **Auto-sync** in the background, after every XPENC backup or hourly.
+- ⏱️ **Auto-sync** in the background, after every new backup or hourly.
 - 👥 **Friends & shared entries.** Add friends by exact username and keep a shared owes/dues ledger that's the same on both phones. Every entry is accepted by the other side.
 - 🤖 **Use with AI apps.** Connect Claude, ChatGPT or any MCP app to CONECTR. It can read what XPENC, PLANR, ExoMaps and FITNS share, and suggest entries, reminders, places and meals, which you accept in the app. Tell it "I had an ice cream" and FITNS asks whether to log it. Set it up in CONECTR → **Connections → AI apps** (or Settings → AI apps). That page has the server address and the steps for each AI app. Sharing is off until you turn it on in each app.
 - 🔑 **Sign in with Google, email or GitHub.** Tokens stay in Android's secure storage.

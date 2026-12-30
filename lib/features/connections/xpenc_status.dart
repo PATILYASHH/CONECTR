@@ -5,12 +5,13 @@ import '../../core/apps/sync_app.dart';
 import '../../core/backup/backup_destination.dart';
 import '../../core/format/when.dart';
 import '../../core/providers.dart';
+import '../../core/widgets/link_mark.dart';
 import '../sync/backup_controller.dart';
 
 enum StatusTone { ok, busy, attention, problem, off }
 
-/// One line about XPENC's connection, for the Dashboard and Connections
-/// tabs. The full story is on the XPENC page (`BackupScreen`).
+/// An app's connection in short, for the Dashboard and Connections tabs.
+/// The full story is on the app's page (`BackupScreen`).
 class XpencStatus {
   const XpencStatus({
     required this.tone,
@@ -30,6 +31,15 @@ class XpencStatus {
 
   /// GitHub and XPENC's folder are both set up.
   bool get connected => tone != StatusTone.off;
+
+  /// For a row that has one line for it: "Backed up 5 min ago" when all is
+  /// well, or what's up.
+  String get line {
+    final last = lastBackup;
+    return tone == StatusTone.ok && last != null
+        ? 'Backed up ${formatWhenInline(last)}'
+        : title;
+  }
 }
 
 /// Watching this while backup is set up keeps [backupControllerProvider]
@@ -149,34 +159,48 @@ final appStatusProvider = Provider.family<XpencStatus, SyncApp>((ref, app) {
   );
 });
 
-/// XPENC's status — the app the Dashboard always shows first.
-final xpencStatusProvider = appStatusProvider(SyncApp.xpenc);
-
-/// A small dot coloured by [tone] — monochrome theme, so only problems get
-/// a colour.
-class StatusDot extends StatelessWidget {
-  const StatusDot({super.key, required this.tone});
+/// How an app's connection stands: Connector's rings, linked or apart, and
+/// the words for it. Monochrome, so only trouble gets a colour.
+class StatusLine extends StatelessWidget {
+  const StatusLine({super.key, required this.tone, required this.text});
 
   final StatusTone tone;
+  final String text;
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final (color, filled) = switch (tone) {
-      StatusTone.ok => (scheme.onSurface, true),
-      StatusTone.busy => (scheme.onSurfaceVariant, true),
-      StatusTone.attention => (scheme.onSurface, false),
-      StatusTone.problem => (scheme.error, true),
-      StatusTone.off => (scheme.outline, false),
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final color = switch (tone) {
+      StatusTone.problem => scheme.error,
+      StatusTone.attention => scheme.onSurface,
+      _ => scheme.onSurfaceVariant,
     };
-    return Container(
-      width: 10,
-      height: 10,
-      decoration: BoxDecoration(
-        shape: BoxShape.circle,
-        color: filled ? color : null,
-        border: Border.all(color: color, width: 2),
-      ),
+    final style = theme.textTheme.bodyMedium?.copyWith(
+      color: color,
+      fontWeight: switch (tone) {
+        StatusTone.problem || StatusTone.attention => FontWeight.w600,
+        _ => null,
+      },
+    );
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        // As tall as a line of the text, to sit in the middle of the first.
+        SizedBox(
+          height:
+              MediaQuery.textScalerOf(context).scale(style?.fontSize ?? 14) *
+              (style?.height ?? 1.4),
+          child: Center(
+            child: LinkMark(
+              linked: tone != StatusTone.off,
+              color: tone == StatusTone.ok ? scheme.onSurface : color,
+            ),
+          ),
+        ),
+        const SizedBox(width: 8),
+        Expanded(child: Text(text, style: style)),
+      ],
     );
   }
 }

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/apps/app_catalog.dart';
 import '../../core/apps/sync_app.dart';
 import '../../core/backup/auto_sync_settings.dart';
 import '../../core/backup/backup_destination.dart';
@@ -13,8 +14,11 @@ import '../../core/format/when.dart';
 import '../../core/providers.dart';
 import '../../core/google/google_auth.dart';
 import '../../core/supabase/auth_service.dart';
+import '../../core/widgets/app_page.dart';
 import '../../core/widgets/open_xpenc_button.dart';
+import '../../core/widgets/section.dart';
 import '../../core/widgets/sync_icon_button.dart';
+import '../connections/linked_app_screen.dart';
 import '../destinations/choose_destination_screen.dart';
 import '../home/home_tab.dart';
 import '../settings/auto_sync_labels.dart';
@@ -36,104 +40,69 @@ class BackupScreen extends ConsumerWidget {
     final busy = view.busy != null;
     final pending = view.sync.pendingImport;
 
-    return Scaffold(
-      body: RefreshIndicator(
-        onRefresh: () => _syncNow(context, ref, app),
-        child: CustomScrollView(
-          physics: const AlwaysScrollableScrollPhysics(),
-          slivers: [
-            SliverAppBar.large(
-              title: Text(app.name),
-              actions: [
-                SyncIconButton(
-                  spinning: busy,
-                  onPressed: () => _syncNow(context, ref, app),
-                ),
-                OpenAppButton(app: app),
-              ],
+    final linked = AppCatalog.all.firstWhere((a) => a.syncApp == app);
+
+    return AppPage(
+      title: AppTitle(app: linked),
+      actions: [
+        SyncIconButton(
+          spinning: busy,
+          onPressed: () => _syncNow(context, ref, app),
+        ),
+        OpenAppButton(app: linked),
+      ],
+      onRefresh: () => _syncNow(context, ref, app),
+      children: [
+        _StatusCard(view: view, app: app),
+        if (pending != null) ...[
+          const SizedBox(height: 12),
+          _ImportCard(
+            app: app,
+            backup: pending,
+            fromElsewhere: view.thisDeviceId != pending.deviceId,
+            canOpenApp: ref.watch(appInstalledProvider(app)).value ?? false,
+            busy: busy,
+            onOpen: controller.openApp,
+            onImported: () => _confirmImported(context, ref, app, pending),
+            onKeepThisPhones: () => _upload(context, ref, app),
+            onDismiss: controller.dismissImport,
+          ),
+        ],
+        const SizedBox(height: 12),
+        ButtonPair(
+          first: FilledButton.icon(
+            onPressed: busy ? null : () => _upload(context, ref, app),
+            icon: const Icon(Icons.cloud_upload_outlined),
+            label: const Text('Upload now'),
+          ),
+          second: OutlinedButton.icon(
+            onPressed: busy ? null : () => _pull(context, ref, app),
+            icon: const Icon(Icons.cloud_download_outlined),
+            label: const Text('Pull latest'),
+          ),
+        ),
+        Section(
+          title: 'Newest backup',
+          children: [
+            _FactTile(
+              icon: Icons.smartphone,
+              label: 'On this phone',
+              value: view.localModified == null
+                  ? 'None yet'
+                  : formatWhen(view.localModified!),
+              detail: view.localName ?? 'Make one in ${app.name}',
             ),
-            SliverPadding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 32),
-              sliver: SliverList.list(
-                children: [
-                  _StatusCard(view: view, app: app),
-                  if (pending != null) ...[
-                    const SizedBox(height: 12),
-                    _ImportCard(
-                      app: app,
-                      backup: pending,
-                      fromElsewhere: view.thisDeviceId != pending.deviceId,
-                      canOpenApp:
-                          ref.watch(appInstalledProvider(app)).value ?? false,
-                      busy: busy,
-                      onOpen: controller.openApp,
-                      onImported: () =>
-                          _confirmImported(context, ref, app, pending),
-                      onKeepThisPhones: () => _upload(context, ref, app),
-                      onDismiss: controller.dismissImport,
-                    ),
-                  ],
-                  const SizedBox(height: 12),
-                  IntrinsicHeight(
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Expanded(
-                          child: _FactTile(
-                            label: 'This phone',
-                            value: view.localModified == null
-                                ? 'No backup yet'
-                                : formatWhen(view.localModified!),
-                            detail: view.localName ?? 'Make one in ${app.name}',
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: _RemoteTile(view: view, app: app),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  _AutoSyncCard(
-                    settings: settings,
-                    onTap: () {
-                      Navigator.of(context).popUntil((r) => r.isFirst);
-                      ref
-                          .read(homeTabProvider.notifier)
-                          .select(HomeTab.settings);
-                    },
-                  ),
-                  const SizedBox(height: 24),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: FilledButton.icon(
-                          onPressed: busy
-                              ? null
-                              : () => _upload(context, ref, app),
-                          icon: const Icon(Icons.cloud_upload_outlined),
-                          label: const Text('Upload now'),
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: OutlinedButton.icon(
-                          onPressed: busy
-                              ? null
-                              : () => _pull(context, ref, app),
-                          icon: const Icon(Icons.cloud_download_outlined),
-                          label: const Text('Pull latest'),
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
+            _RemoteTile(view: view, app: app),
           ],
         ),
-      ),
+        Section(
+          title: 'Auto-sync',
+          children: _autoSyncTiles(settings, () {
+            Navigator.of(context).popUntil((r) => r.isFirst);
+            ref.read(homeTabProvider.notifier).select(HomeTab.settings);
+          }),
+        ),
+      ],
     );
   }
 }
@@ -369,25 +338,40 @@ class _StatusCard extends ConsumerWidget {
     return Card(
       color: isProblem ? scheme.errorContainer : null,
       child: Padding(
-        padding: const EdgeInsets.all(20),
+        padding: const EdgeInsets.all(16),
         child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Icon(icon, size: 36, color: foreground),
-            const SizedBox(height: 16),
-            Text(
-              title,
-              style: theme.textTheme.headlineSmall?.copyWith(
-                fontWeight: FontWeight.w600,
-                color: foreground,
-              ),
-            ),
-            const SizedBox(height: 6),
-            Text(
-              body,
-              style: theme.textTheme.bodyMedium?.copyWith(
-                color: isProblem ? foreground : scheme.onSurfaceVariant,
-              ),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(icon, size: 28, color: foreground),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        title,
+                        style: theme.textTheme.titleLarge?.copyWith(
+                          color: foreground,
+                        ),
+                      ),
+                      if (body.isNotEmpty) ...[
+                        const SizedBox(height: 2),
+                        Text(
+                          body,
+                          style: theme.textTheme.bodyMedium?.copyWith(
+                            color: isProblem
+                                ? foreground
+                                : scheme.onSurfaceVariant,
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ],
             ),
             if (isProblem && sync.problemNeedsReconnect) ...[
               const SizedBox(height: 16),
@@ -451,14 +435,23 @@ class _ImportCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
+    final imported = OutlinedButton(
+      style: OutlinedButton.styleFrom(
+        foregroundColor: scheme.onPrimary,
+        side: BorderSide(color: scheme.onPrimary),
+        padding: const EdgeInsets.symmetric(horizontal: 12),
+      ),
+      onPressed: busy ? null : onImported,
+      child: const Text("I've imported it", textAlign: TextAlign.center),
+    );
     // Inverted (black on a light page) — the one thing on this screen that
     // asks the user to do something.
     return Card(
       color: scheme.primary,
       child: Padding(
-        padding: const EdgeInsets.all(20),
+        padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
         child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Row(
               children: [
@@ -484,32 +477,18 @@ class _ImportCard extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 16),
-            Row(
-              children: [
-                if (canOpenApp) ...[
-                  Expanded(
-                    child: FilledButton(
+            ButtonPair(
+              first: canOpenApp
+                  ? FilledButton(
                       style: FilledButton.styleFrom(
                         backgroundColor: scheme.onPrimary,
                         foregroundColor: scheme.primary,
                       ),
                       onPressed: onOpen,
                       child: Text('Open ${app.name}'),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                ],
-                Expanded(
-                  child: OutlinedButton(
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: scheme.onPrimary,
-                      side: BorderSide(color: scheme.onPrimary),
-                    ),
-                    onPressed: busy ? null : onImported,
-                    child: const Text('I\'ve imported it'),
-                  ),
-                ),
-              ],
+                    )
+                  : imported,
+              second: canOpenApp ? imported : null,
             ),
             const SizedBox(height: 4),
             TextButton(
@@ -548,11 +527,13 @@ String _howToImport(SyncApp app) => switch (app) {
 
 class _FactTile extends StatelessWidget {
   const _FactTile({
+    required this.icon,
     required this.label,
     required this.value,
     required this.detail,
   });
 
+  final IconData icon;
   final String label;
   final String value;
   final String detail;
@@ -560,34 +541,26 @@ class _FactTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final muted = theme.colorScheme.onSurfaceVariant;
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              label.toUpperCase(),
-              style: theme.textTheme.labelSmall?.copyWith(
-                color: muted,
-                letterSpacing: 0.8,
-              ),
+    final muted = theme.textTheme.bodyMedium?.copyWith(
+      color: theme.colorScheme.onSurfaceVariant,
+    );
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      child: Row(
+        children: [
+          Icon(icon),
+          const SizedBox(width: 16),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(label, style: muted),
+                Text(value, style: theme.textTheme.titleMedium),
+                Text(detail, style: muted),
+              ],
             ),
-            const SizedBox(height: 8),
-            Text(
-              value,
-              style: theme.textTheme.titleMedium?.copyWith(
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-            const SizedBox(height: 4),
-            Text(
-              detail,
-              style: theme.textTheme.bodySmall?.copyWith(color: muted),
-            ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }
@@ -605,6 +578,7 @@ class _RemoteTile extends ConsumerWidget {
     final destination =
         ref.watch(backupDestinationProvider).value ?? BackupDestination.github;
     return _FactTile(
+      icon: destination.icon,
       label: destination.inLabel,
       value: remote == null
           ? 'Nothing yet'
@@ -622,37 +596,19 @@ class _RemoteTile extends ConsumerWidget {
   }
 }
 
-class _AutoSyncCard extends StatelessWidget {
-  const _AutoSyncCard({required this.settings, required this.onTap});
-
-  final AutoSyncSettings settings;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return Card(
-      clipBehavior: Clip.antiAlias,
-      child: Column(
-        children: [
-          ListTile(
-            leading: const Icon(Icons.schedule),
-            title: const Text('Auto-backup'),
-            subtitle: Text(settings.autoBackup.label),
-            trailing: const Icon(Icons.chevron_right),
-            onTap: onTap,
-          ),
-          const Divider(indent: 20, endIndent: 20),
-          ListTile(
-            leading: const Icon(Icons.downloading),
-            title: const Text('Auto-pull'),
-            subtitle: Text(
-              settings.autoPull ? 'Checks about every hour' : 'Off',
-            ),
-            trailing: const Icon(Icons.chevron_right),
-            onTap: onTap,
-          ),
-        ],
-      ),
-    );
-  }
-}
+List<Widget> _autoSyncTiles(AutoSyncSettings settings, VoidCallback onTap) => [
+  ListTile(
+    leading: const Icon(Icons.schedule),
+    title: const Text('Auto-backup'),
+    subtitle: Text(settings.autoBackup.label),
+    trailing: const Icon(Icons.chevron_right),
+    onTap: onTap,
+  ),
+  ListTile(
+    leading: const Icon(Icons.downloading),
+    title: const Text('Auto-pull'),
+    subtitle: Text(settings.autoPull ? 'Checks about every hour' : 'Off'),
+    trailing: const Icon(Icons.chevron_right),
+    onTap: onTap,
+  ),
+];

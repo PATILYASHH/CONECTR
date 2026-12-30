@@ -30,4 +30,13 @@ void main() {
   test('another year shows the full date', () {
     expect(at(DateTime(2025, 12, 31, 23)), 'Dec 31, 2025');
   });
+
+  test('inside a sentence only the words lose their capital', () {
+    String inline(DateTime t) => formatWhenInline(t, now: now);
+    expect(inline(now), 'just now');
+    expect(inline(DateTime(2026, 10, 24, 9, 40)), 'today, 9:40\u202fAM');
+    expect(inline(DateTime(2026, 10, 23, 18, 2)), 'yesterday, 6:02\u202fPM');
+    expect(inline(DateTime(2026, 9, 3, 8, 5)), 'Sep 3, 8:05\u202fAM');
+    expect(inline(now.subtract(const Duration(minutes: 5))), '5 min ago');
+  });
 }

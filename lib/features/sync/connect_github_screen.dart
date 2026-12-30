@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/config/app_config.dart';
 import '../../core/providers.dart';
 import '../../core/supabase/auth_service.dart';
+import '../../core/widgets/app_page.dart';
 import '../destinations/choose_destination_screen.dart';
 
 /// For an account with no GitHub token yet — an email sign-up, or a GitHub
@@ -81,63 +82,37 @@ class _ConnectGithubScreenState extends ConsumerState<ConnectGithubScreen>
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Connect GitHub'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).push(
-              MaterialPageRoute<void>(
-                builder: (_) => const ChooseDestinationScreen(changing: true),
-              ),
+    return StepPage(
+      title: 'GitHub',
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).push(
+            MaterialPageRoute<void>(
+              builder: (_) => const ChooseDestinationScreen(changing: true),
             ),
-            child: const Text('Change'),
           ),
-        ],
-      ),
-      body: Padding(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            const Icon(Icons.cloud_outlined, size: 64),
-            const SizedBox(height: 16),
-            Text(
-              'Connect GitHub',
-              style: theme.textTheme.headlineSmall,
-              textAlign: TextAlign.center,
-            ),
-            const SizedBox(height: 8),
-            const Text(
-              'Backups go to a private ${AppConfig.backupRepoName} repo in '
-              'your own GitHub account. Connect once — it stays connected, '
-              'and keeps syncing in the background.',
-              textAlign: TextAlign.center,
-            ),
-            const SizedBox(height: 32),
-            FilledButton.icon(
-              onPressed: _waiting ? null : _connect,
-              icon: _waiting
-                  ? const SizedBox.square(
-                      dimension: 18,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    )
-                  : const Icon(Icons.code),
-              label: Text(_waiting ? 'Waiting for GitHub…' : 'Connect GitHub'),
-            ),
-            if (_message != null) ...[
-              const SizedBox(height: 16),
-              Text(
-                _message!,
-                style: TextStyle(color: theme.colorScheme.error),
-                textAlign: TextAlign.center,
-              ),
-            ],
-          ],
+          child: const Text('Change'),
         ),
-      ),
+      ],
+      picture: const Icon(Icons.code, size: 56),
+      heading: 'Back up to GitHub',
+      text:
+          'Backups go to a private ${AppConfig.backupRepoName} repo in '
+          'your own GitHub account. Connect once — it stays connected, '
+          'and keeps syncing in the background.',
+      error: _message,
+      children: [
+        FilledButton.icon(
+          onPressed: _waiting ? null : _connect,
+          icon: _waiting
+              ? const SizedBox.square(
+                  dimension: 18,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              : const Icon(Icons.code),
+          label: Text(_waiting ? 'Waiting for GitHub…' : 'Connect GitHub'),
+        ),
+      ],
     );
   }
 }

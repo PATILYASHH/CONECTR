@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/backup/backup_destination.dart';
 import '../../core/config/app_config.dart';
 import '../../core/providers.dart';
+import '../../core/widgets/app_page.dart';
 
 extension DestinationCopy on BackupDestination {
   IconData get icon => switch (this) {
@@ -29,7 +30,7 @@ extension DestinationCopy on BackupDestination {
       this == BackupDestination.github ? 'On GitHub' : 'In $label';
 }
 
-/// Where should XPENC's backups go? Asked once per account, on the way into
+/// Where should the apps' backups go? Asked once per account, on the way into
 /// backup; [changing] when switching from Settings.
 class ChooseDestinationScreen extends ConsumerStatefulWidget {
   const ChooseDestinationScreen({super.key, this.changing = false});
@@ -95,47 +96,38 @@ class _ChooseDestinationScreenState
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
     final current = ref.watch(backupDestinationProvider).value;
-    return Scaffold(
-      appBar: AppBar(
-        title: Text(widget.changing ? 'Backup destination' : 'Back up XPENC'),
-      ),
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
-        children: [
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 4),
-            child: Text(
-              'Where should XPENC\'s backups go? All your phones use the same '
-              'place, and you can change it later in Settings.',
-              style: theme.textTheme.bodyLarge?.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
-              ),
-            ),
+    return AppPage(
+      title: const Text('Back up to'),
+      children: [
+        PageIntro(
+          widget.changing
+              ? 'All your apps, on all your phones, back up to the same '
+                    'place.'
+              : 'All your apps, on all your phones, back up to the same '
+                    'place. You can change it later in Settings.',
+        ),
+        const SizedBox(height: 12),
+        for (final d in const [
+          BackupDestination.googleDrive,
+          BackupDestination.exoCloud,
+          BackupDestination.github,
+        ]) ...[
+          _DestinationCard(
+            destination: d,
+            recommended: d == BackupDestination.googleDrive,
+            current: d == current,
+            unavailable:
+                d == BackupDestination.googleDrive &&
+                    !AppConfig.googleConfigured
+                ? "Not available in this build yet"
+                : null,
+            saving: _saving == d,
+            onTap: _saving == null ? () => _pick(d) : null,
           ),
-          const SizedBox(height: 16),
-          for (final d in const [
-            BackupDestination.googleDrive,
-            BackupDestination.exoCloud,
-            BackupDestination.github,
-          ]) ...[
-            _DestinationCard(
-              destination: d,
-              recommended: d == BackupDestination.googleDrive,
-              current: d == current,
-              unavailable:
-                  d == BackupDestination.googleDrive &&
-                      !AppConfig.googleConfigured
-                  ? "Not available in this build yet"
-                  : null,
-              saving: _saving == d,
-              onTap: _saving == null ? () => _pick(d) : null,
-            ),
-            const SizedBox(height: 12),
-          ],
+          const SizedBox(height: 12),
         ],
-      ),
+      ],
     );
   }
 }
@@ -166,14 +158,14 @@ class _DestinationCard extends StatelessWidget {
       clipBehavior: Clip.antiAlias,
       shape: current
           ? RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(24),
+              borderRadius: BorderRadius.circular(20),
               side: BorderSide(color: scheme.onSurface, width: 2),
             )
           : null,
       child: InkWell(
         onTap: enabled ? onTap : null,
         child: Padding(
-          padding: const EdgeInsets.all(20),
+          padding: const EdgeInsets.all(16),
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [

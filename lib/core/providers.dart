@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import 'apps/app_flows.dart';
 import 'apps/sync_app.dart';
 import 'background/auto_sync.dart';
 import 'backup/auto_sync_settings.dart';
@@ -80,11 +81,24 @@ final githubLoginProvider = FutureProvider<String?>((ref) {
   return ref.watch(authServiceProvider).getStoredGithubLogin();
 });
 
-/// Whether [app] (by package) is on this phone.
+/// Whether an app, by its package name, is on this phone. Re-checked when
+/// the app comes back to the foreground (see `HomeShell`).
+final packageInstalledProvider = FutureProvider.family<bool, String>((
+  ref,
+  packageName,
+) {
+  return AppLauncher.isInstalled(packageName).catchError((Object _) => false);
+});
+
+/// Whether [app] is on this phone.
 final appInstalledProvider = FutureProvider.family<bool, SyncApp>((ref, app) {
-  return AppLauncher.isInstalled(
-    app.packageName,
-  ).catchError((Object _) => false);
+  return ref.watch(packageInstalledProvider(app.packageName).future);
+});
+
+/// What ExoMaps and ORBTR pass on through Connector. Re-read when the app
+/// comes back to the foreground: that's where a switch was just flipped.
+final appFlowsProvider = FutureProvider<AppFlows>((ref) {
+  return AppFlows.read().catchError((Object _) => const AppFlows());
 });
 
 /// The folder [app] writes its own backups to, picked in Connector.

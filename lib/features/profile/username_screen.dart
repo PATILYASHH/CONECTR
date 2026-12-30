@@ -7,6 +7,7 @@ import '../../core/profile/profile_repository.dart';
 import '../../core/profile/username.dart';
 import '../../core/profile/username_input.dart';
 import '../../core/providers.dart';
+import '../../core/widgets/app_page.dart';
 
 enum _Availability { unknown, checking, available, taken, unreachable }
 
@@ -108,59 +109,47 @@ class _UsernameScreenState extends ConsumerState<UsernameScreen> {
   Widget build(BuildContext context) {
     final canSave = _availability == _Availability.available && !_saving;
 
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Pick a username'),
-        actions: [
-          TextButton(
-            onPressed: _saving
-                ? null
-                : () => ref.read(authServiceProvider).signOut(),
-            child: const Text('Sign out'),
+    return AppPage(
+      title: const Text('Username'),
+      actions: [
+        TextButton(
+          onPressed: _saving
+              ? null
+              : () => ref.read(authServiceProvider).signOut(),
+          child: const Text('Sign out'),
+        ),
+      ],
+      children: [
+        const PageIntro(
+          'Friends find you by this exact name, so pick one you\'d '
+          'share. ${Username.minLength}–${Username.maxLength} characters: '
+          'lowercase letters, numbers and _.',
+        ),
+        const SizedBox(height: 16),
+        TextField(
+          controller: _controller,
+          autofocus: true,
+          enabled: !_saving,
+          autocorrect: false,
+          enableSuggestions: false,
+          maxLength: Username.maxLength,
+          inputFormatters: usernameInputFormatters,
+          decoration: InputDecoration(
+            labelText: 'Username',
+            prefixText: '@',
+            helperText: _helperText,
+            errorText: _errorText,
           ),
-        ],
-      ),
-      body: ListView(
-        padding: const EdgeInsets.all(24),
-        children: [
-          const Text(
-            'Friends find you by this exact name, so pick one you\'d '
-            'share. ${Username.minLength}–${Username.maxLength} characters: '
-            'lowercase letters, numbers and _.',
-          ),
-          const SizedBox(height: 16),
-          TextField(
-            controller: _controller,
-            autofocus: true,
-            enabled: !_saving,
-            autocorrect: false,
-            enableSuggestions: false,
-            maxLength: Username.maxLength,
-            inputFormatters: usernameInputFormatters,
-            decoration: InputDecoration(
-              labelText: 'Username',
-              prefixText: '@',
-              helperText: _helperText,
-              errorText: _errorText,
-            ),
-            onChanged: _onChanged,
-            onSubmitted: (_) => canSave ? _save() : null,
-          ),
-          const SizedBox(height: 16),
-          FilledButton(
-            onPressed: canSave ? _save : null,
-            child: Text(_saving ? 'Saving…' : 'Continue'),
-          ),
-          if (_error != null) ...[
-            const SizedBox(height: 16),
-            Text(
-              _error!,
-              style: const TextStyle(color: Colors.red),
-              textAlign: TextAlign.center,
-            ),
-          ],
-        ],
-      ),
+          onChanged: _onChanged,
+          onSubmitted: (_) => canSave ? _save() : null,
+        ),
+        const SizedBox(height: 16),
+        FilledButton(
+          onPressed: canSave ? _save : null,
+          child: Text(_saving ? 'Saving…' : 'Continue'),
+        ),
+        if (_error != null) ...[const SizedBox(height: 16), ErrorText(_error!)],
+      ],
     );
   }
 }

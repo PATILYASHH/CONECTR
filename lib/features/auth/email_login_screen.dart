@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../core/providers.dart';
+import '../../core/widgets/app_page.dart';
 
 /// Two steps on one screen: email → code. Signing in swaps the gate
 /// underneath this route, so on success it just pops.
@@ -76,77 +77,67 @@ class _EmailLoginScreenState extends ConsumerState<EmailLoginScreen> {
   Widget build(BuildContext context) {
     final sentTo = _sentTo;
 
-    return Scaffold(
-      appBar: AppBar(title: const Text('Continue with email')),
-      body: ListView(
-        padding: const EdgeInsets.all(24),
-        children: [
-          if (sentTo == null) ...[
-            const Text(
-              "We'll email you a code. New here? This creates your account.",
+    return AppPage(
+      title: const Text('Email'),
+      children: [
+        if (sentTo == null) ...[
+          const PageIntro(
+            "We'll email you a code. New here? This creates your account.",
+          ),
+          const SizedBox(height: 16),
+          TextField(
+            controller: _emailController,
+            keyboardType: TextInputType.emailAddress,
+            autofillHints: const [AutofillHints.email],
+            autofocus: true,
+            enabled: !_busy,
+            decoration: const InputDecoration(labelText: 'Email'),
+            onSubmitted: (_) => _sendCode(),
+          ),
+          const SizedBox(height: 16),
+          FilledButton(
+            onPressed: _busy ? null : _sendCode,
+            child: Text(_busy ? 'Sending…' : 'Send code'),
+          ),
+        ] else ...[
+          PageIntro('Enter the code we sent to $sentTo.'),
+          const SizedBox(height: 16),
+          TextField(
+            controller: _codeController,
+            keyboardType: TextInputType.number,
+            autofillHints: const [AutofillHints.oneTimeCode],
+            inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+            maxLength: 10,
+            autofocus: true,
+            enabled: !_busy,
+            decoration: const InputDecoration(
+              labelText: 'Code',
+              counterText: '',
             ),
-            const SizedBox(height: 16),
-            TextField(
-              controller: _emailController,
-              keyboardType: TextInputType.emailAddress,
-              autofillHints: const [AutofillHints.email],
-              autofocus: true,
-              enabled: !_busy,
-              decoration: const InputDecoration(labelText: 'Email'),
-              onSubmitted: (_) => _sendCode(),
-            ),
-            const SizedBox(height: 16),
-            FilledButton(
-              onPressed: _busy ? null : _sendCode,
-              child: Text(_busy ? 'Sending…' : 'Send code'),
-            ),
-          ] else ...[
-            Text('Enter the code we sent to $sentTo.'),
-            const SizedBox(height: 16),
-            TextField(
-              controller: _codeController,
-              keyboardType: TextInputType.number,
-              autofillHints: const [AutofillHints.oneTimeCode],
-              inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-              maxLength: 10,
-              autofocus: true,
-              enabled: !_busy,
-              decoration: const InputDecoration(
-                labelText: 'Code',
-                counterText: '',
-              ),
-              onSubmitted: (_) => _verify(),
-            ),
-            const SizedBox(height: 16),
-            FilledButton(
-              onPressed: _busy ? null : _verify,
-              child: Text(_busy ? 'Checking…' : 'Sign in'),
-            ),
-            const SizedBox(height: 8),
-            TextButton(
-              onPressed: _busy ? null : _sendCode,
-              child: const Text('Send a new code'),
-            ),
-            TextButton(
-              onPressed: _busy
-                  ? null
-                  : () => setState(() {
-                      _sentTo = null;
-                      _error = null;
-                    }),
-              child: const Text('Use a different email'),
-            ),
-          ],
-          if (_error != null) ...[
-            const SizedBox(height: 16),
-            Text(
-              _error!,
-              style: const TextStyle(color: Colors.red),
-              textAlign: TextAlign.center,
-            ),
-          ],
+            onSubmitted: (_) => _verify(),
+          ),
+          const SizedBox(height: 16),
+          FilledButton(
+            onPressed: _busy ? null : _verify,
+            child: Text(_busy ? 'Checking…' : 'Sign in'),
+          ),
+          const SizedBox(height: 8),
+          TextButton(
+            onPressed: _busy ? null : _sendCode,
+            child: const Text('Send a new code'),
+          ),
+          TextButton(
+            onPressed: _busy
+                ? null
+                : () => setState(() {
+                    _sentTo = null;
+                    _error = null;
+                  }),
+            child: const Text('Use a different email'),
+          ),
         ],
-      ),
+        if (_error != null) ...[const SizedBox(height: 16), ErrorText(_error!)],
+      ],
     );
   }
 }
