@@ -52,6 +52,21 @@ void main() {
     expect(passingOnLine(AppCatalog.orbtr, flows), 'Logs to FITNS');
   });
 
+  test("XPENC's own switch for tags counts over the AI apps' one", () async {
+    put('xpenc/ai/snapshot.json', {
+      'updatedAt': 1,
+      'canSuggest': false,
+      'taps': 'ask',
+    });
+    expect((await read()).logsToXpenc, isTrue);
+    put('xpenc/ai/snapshot.json', {
+      'updatedAt': 1,
+      'canSuggest': true,
+      'taps': 'off',
+    });
+    expect((await read()).logsToXpenc, isFalse);
+  });
+
   test('every app has its icon', () {
     for (final app in AppCatalog.all) {
       expect(File(app.icon!).existsSync(), isTrue, reason: app.icon);

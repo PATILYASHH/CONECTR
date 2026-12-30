@@ -12,7 +12,7 @@ final aiSources = <AiSource>[
   (
     ai: AiApp.xpenc,
     app: AppCatalog.xpenc,
-    where: 'Settings → CONECTR → Share with AI through CONECTR',
+    where: 'Settings → CONECTR → Let AI apps read',
   ),
   (
     ai: AiApp.planr,

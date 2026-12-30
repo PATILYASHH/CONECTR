@@ -78,7 +78,7 @@ class NfccProvider : ContentProvider() {
         val x = JSONObject()
             .put("installed", installed(context, XPENC_PACKAGE))
             .put("sharing", xpenc != null)
-            .put("canSuggest", xpenc != null && xpenc.optBoolean("canSuggest", true))
+            .put("canSuggest", xpenc != null && tapsAllowed(xpenc))
         if (xpenc != null) {
             x.put("currency", xpenc.optString("currency", "INR"))
             val accounts = JSONArray()
@@ -195,8 +195,8 @@ class NfccProvider : ContentProvider() {
     private fun checkTransaction(context: Context, p: JSONObject): Pair<JSONObject, String> {
         val s = snapshot(context, "xpenc")
             ?: throw Refused("Turn on \"Share with AI apps\" in XPENC first.")
-        if (!s.optBoolean("canSuggest", true)) {
-            throw Refused("Turn on \"Suggest entries\" in XPENC's AI settings first.")
+        if (!tapsAllowed(s)) {
+            throw Refused("Turn on ORBTR in XPENC first: Settings, CONECTR.")
         }
         val type = p.optString("type")
         if (type != "expense" && type != "income") throw Refused("A tag logs an expense or an income.")
@@ -292,6 +292,10 @@ class NfccProvider : ContentProvider() {
         return runCatching { JSONObject(f.readText()) }.getOrNull()
             ?.takeIf { it.optString("format") == "$app-ai" }
     }
+
+    /** XPENC's own switch for tags; an older one has only the AI apps' one. */
+    private fun tapsAllowed(xpenc: JSONObject): Boolean =
+        if (xpenc.has("taps")) xpenc.optString("taps") != "off" else xpenc.optBoolean("canSuggest", true)
 
     private fun outbox(context: Context) = File(File(context.filesDir, "nfcc"), "outbox")
 

@@ -68,10 +68,23 @@ stores it. Dates are `YYYY-MM-DD`, times epoch ms.
  "dues":         [ /* the xpenc-dues feed's "dues" array */ ]}
 ```
 
+`ownBudgets` (XPENC 1.6.9 on, and only while Budgets is shared): the user's
+named budgets, `{"id", "name", "amount", "spent", "startDate?", "endDate?",
+"renewsMonthly", "alertLevels", "note?", "categories": [{"categoryId",
+"limit?", "spent"}]}`. Without it the server takes no budget changes.
+
+XPENC 1.6.9 also sends what its user allows: `writes`
+(`{"transactions": "auto", "goals": "ask"}`; a module that isn't there is
+off, and the server refuses it), `without` (the actions it does without
+asking, as PLANR's; XPENC does them when it's next opened, 20 a day at
+most) and `taps` (`off`, `ask` or `auto`, for ORBTR's tags). `trips`,
+`investments`, `payees` and `stats` are only there while shared; the server
+reads them with `xpenc_more`.
+
 Transactions: the last 400 days, at most 5,000 (newest first).
 Archived accounts and deleted rows are left out.
 
-`canSuggest`: `false` while "Suggest entries" is off in XPENC; the server
+`canSuggest`: `false` while "Let AI apps write" is off in XPENC; the server
 then refuses `propose_xpenc_*`. Left out by older versions, which means on.
 With no snapshot at all, they're refused too: CONECTR doesn't fetch
 suggestions for an app that shares nothing.
@@ -158,6 +171,14 @@ A password never goes in or out: `join_wifi` says only the network's name.
 |---|---|---|
 | xpenc | `add_transaction` | `type` (expense/income/transfer), `amount` (minor), `date`, `accountId`, `toAccountId?`, `categoryId?`, `payee?`, `note?` |
 | xpenc | `add_reminder` | `title`, `amount?`, `direction` (pay/receive), `dueDate`, `notifyDaysBefore?` |
+| xpenc | `set_category_budget` | `categoryId`, `amount`, `alertLevels?`, `note?` |
+| xpenc | `add_budget`, `update_budget` | `id`, `name`, `categories` (`categoryId`, `limit?`: added or given that limit), `removeCategoryIds`, `amount` (the total; without it, the limits' sum), `startDate` and `endDate` or `everyMonth`, `renewsMonthly`, `alertLevels`, `note` |
+| xpenc | `add_account` · `add_loan` · `add_goal` | `name`, `type`, `balance` · `name`, `principal`, `emi?`, `ratePct?`, `tenureMonths?`, `startDate?` · `name`, `target`, `targetDate?` |
+| xpenc | `add_person_entry` | `personId` or `person` (a name; made if new), `direction` (theyOwe/iOwe), `amount`, `date`, `dueDate?`, `accountId?`, `note?` |
+| xpenc | `add_auto_rule` | `name`, `kind`, `amount`, `accountId`, `categoryId`, `frequency`, `startsOn` (today or later), `payee?`, `note?` |
+| xpenc | `add_trip` | `name`, `startDate?`, `endDate?`, `budget?` |
+| xpenc | `add_holding` · `update_holding_price` | `group`, `name`, `symbol?`, `quantity`, `buyPrice`, `currentPrice?`, `boughtAt`, `note?` · `id`, `price` (whole currency, not minor) |
+| xpenc | `rename_payee` | `from`, `to` |
 | planr | `add_reminder`, `update_reminder` | `id`, `title`, `notes`, `dueAt` (ms) or `date` or `noDate`, `allDay`, `listId` (null: none) or `list` (a name; made if it isn't there), `repeat`, `early` (minutes), `rings`, `pinned` |
 | planr | `complete_reminder`, `reopen_reminder`, `delete_reminder` | `id` |
 | planr | `add_list`, `update_list`, `delete_list` | `id`, `name`, `colour` |
@@ -188,6 +209,7 @@ Read (`readOnlyHint`): `get_status`, `xpenc_accounts`, `xpenc_transactions`
 (search), `list_requests`.
 
 Propose: `propose_xpenc_transaction`, `propose_xpenc_reminder`,
+`propose_xpenc_budget`, `propose_xpenc_category_budget`,
 `propose_planr_reminder`, `propose_planr_update`, `propose_planr_list`,
 `propose_planr_alarm`, `propose_planr_alarm_change`,
 `propose_planr_alarm_group`, `propose_planr_routine`,

@@ -33,6 +33,10 @@ import {
   asFitns,
   asPlanr,
   asXpenc,
+  budgetsOff,
+  budgetSummary,
+  checkBudget,
+  checkBudgetCategory,
   checkFoodDay,
   checkTransaction,
   describeDays,
@@ -56,8 +60,10 @@ import {
   totals,
   transactionSummary,
   unknownExercises,
+  writeOff,
   type XpencSnapshot,
 } from "./lib.ts";
+import { XPENC_SUGGESTS } from "./xpenc.ts";
 import { asksFirst, PLANR_READS, PLANR_SUGGESTS, suggest } from "./planr.ts";
 
 interface Database {
@@ -117,11 +123,12 @@ const VERSION = "0.2.0";
 const INSTRUCTIONS =
   `CONECTR connects you to the user's XPENC (offline money manager), PLANR (offline planner: reminders, alarms, routines that switch things on the phone, and notes), ExoMaps (offline maps: saved places and location alarms, never live location) and FITNS (offline fitness: food, water, steps, sleep, weight and workouts).
 - Reads come from a snapshot the apps upload through CONECTR; every answer says how old it is.
-- You cannot change anything directly. propose_* tools queue a suggestion that the user accepts or rejects on their phone; say so when you use them, and check list_requests later for the outcome. Some the user allowed beforehand in PLANR: those happen by themselves, and the answer says so.
+- You cannot change anything directly. propose_* tools queue a suggestion that the user accepts or rejects on their phone; say so when you use them, and check list_requests later for the outcome. Some the user allowed beforehand in PLANR or XPENC: those happen by themselves, and the answer says so.
 - The phone fetches suggestions about every 15 minutes and whenever one of the apps is opened, so don't promise that something happens at once.
 - For PLANR's alarms and routines, call planr_alarms or planr_routines first: they give the ids, and what a routine can use on this phone.
 - When the user says what they ate, drank, weighed or trained, queue it with the matching propose_fitns_* tool. Estimate a food's calories and macros yourself if they don't give them.
 - Coordinates are WGS84 lat/lon in degrees; distances in metres.
+- XPENC has two kinds of budget: one limit per category, and the user's own named budgets ("2027"), each with its own categories and limits. They don't affect each other. To plan a new year or try something out, propose a new named budget; don't change the category ones unless asked.
 - Money is in minor units (paise/cents) in *Minor fields; amount fields are formatted text. Dates are YYYY-MM-DD.
 - Call get_status first if you're unsure what is shared.`;
 
@@ -136,7 +143,7 @@ const NAMES: Record<App, string> = {
 
 const NOT_SHARED: Record<App, string> = {
   xpenc:
-    'XPENC isn\'t shared with AI yet. In XPENC: Settings → CONECTR → "Share with AI through CONECTR", then open XPENC once.',
+    'XPENC isn\'t shared with AI yet. In XPENC: Settings → CONECTR → "Let AI apps read", then open XPENC once.',
   planr:
     'PLANR isn\'t shared with AI yet. In PLANR: Settings → Connected apps → "Share with AI through CONECTR", then open PLANR once.',
   exomaps:
@@ -216,12 +223,19 @@ Deno.serve(
 
       /** XPENC's snapshot, for a suggestion: only while the user allows them.
        * Without one the phone isn't listening for suggestions either. */
-      async function xpencToSuggest(): Promise<XpencSnapshot> {
+      async function xpencToSuggest(
+        module: string,
+        name: string,
+      ): Promise<XpencSnapshot> {
         const { s } = await xpenc();
-        const off = suggestionsOff(s);
+        const off = suggestionsOff(s) ?? writeOff(s, module, name);
         if (off) throw new ToolError(off);
         return s;
       }
+
+      /** Whether XPENC asks the user before it does [action]. */
+      const asks = (s: XpencSnapshot, action: string) =>
+        !s.without?.includes(action);
 
       async function planr(): Promise<{ s: PlanrSnapshot; note: string }> {
         const got = await snapshot("planr");
@@ -295,6 +309,8 @@ Deno.serve(
             ? `Waiting for the user to accept it in ${
               NAMES[app]
             } on their phone. Nothing has changed yet.`
+            : app === "xpenc"
+            ? "The user allowed this beforehand: XPENC adds it by itself the next time it's opened on their phone. Nothing has changed yet. A day's limit applies; past it, XPENC asks them."
             : `The user allowed this beforehand: ${
               NAMES[app]
             } does it by itself as soon as the phone has fetched it, and tells them. Nothing has changed yet.`,
@@ -335,7 +351,7 @@ Deno.serve(
             guard(async () => {
               const { data: snaps, error } = await supabase.from("ai_snapshots")
                 .select(
-                  "app, app_updated_at, uploaded_at, canSuggest:data->canSuggest, sees:data->sees, without:data->without",
+                  "app, app_updated_at, uploaded_at, canSuggest:data->canSuggest, sees:data->sees, without:data->without, writes:data->writes",
                 );
               if (error) throw new ToolError(error.message);
               const { count } = await supabase
@@ -352,8 +368,8 @@ Deno.serve(
                     canSuggest: s.canSuggest !== false,
                     dataAsOf: age(Date.parse(s.app_updated_at), now),
                     at: s.app_updated_at,
-                    // Only PLANR lets the user choose these.
                     ...(s.sees && { youMaySee: s.sees }),
+                    ...(s.writes && { mayWrite: s.writes }),
                     ...(s.without && { happensWithoutAsking: s.without }),
                   }
                   : { app, shared: false, howToShare: NOT_SHARED[app] };
@@ -480,6 +496,69 @@ Deno.serve(
           );
 
           server.registerTool(
+            "xpenc_more",
+            {
+              title: "XPENC trips, investments, payees and monthly stats",
+              description:
+                "Trips and events with their budget and spend, what the user holds and its last price, payees with totals, and money in and out for each of the last 12 budget months. Only what the user shares.",
+              inputSchema: z.object({
+                include: z.array(
+                  z.enum(["trips", "investments", "payees", "stats"]),
+                ).optional().describe("Leave out for everything"),
+              }),
+              annotations: READ,
+            },
+            guard(async (a) => {
+              const { s, note } = await xpenc();
+              const m = (n: number) => money(n, s.currency);
+              const cat = new Map(s.categories.map((c) => [c.id, c.name]));
+              const parts = {
+                trips: () =>
+                  s.trips?.map((t) => ({
+                    ...t,
+                    budget: t.budget != null ? m(t.budget) : null,
+                    spent: m(t.spent),
+                  })),
+                investments: () =>
+                  s.investments?.map((h) => ({
+                    ...h,
+                    realizedPnl: m(h.realizedPnl),
+                    cost: m(Math.round(h.quantity * h.buyPrice * 100)),
+                    value: m(Math.round(h.quantity * h.currentPrice * 100)),
+                  })),
+                payees: () =>
+                  s.payees?.map((p) => ({
+                    ...p,
+                    paid: m(p.paid),
+                    received: m(p.received),
+                  })),
+                stats: () =>
+                  s.stats?.map((x) => ({
+                    ...x,
+                    income: m(x.income),
+                    expense: m(x.expense),
+                    byCategory: x.byCategory.map((c) => ({
+                      category: cat.get(c.categoryId) ?? `#${c.categoryId}`,
+                      spent: m(c.spent),
+                    })),
+                  })),
+              };
+              const want = a.include ??
+                (["trips", "investments", "payees", "stats"] as const);
+              return text({
+                note,
+                ...Object.fromEntries(
+                  want.map((k) => [
+                    k,
+                    parts[k]() ??
+                      "Not shared. The user can turn it on in XPENC: Settings → CONECTR.",
+                  ]),
+                ),
+              });
+            }),
+          );
+
+          server.registerTool(
             "xpenc_plans",
             {
               title: "XPENC budgets, Auto rules, loans, goals and people",
@@ -506,6 +585,7 @@ Deno.serve(
                 note,
                 ...(want.has("budgets") && {
                   budgets: (s.budgets ?? []).map((b) => ({
+                    categoryId: b.categoryId,
                     category: cat.get(b.categoryId) ?? `#${b.categoryId}`,
                     period: b.period,
                     budget: m(b.amount),
@@ -514,6 +594,26 @@ Deno.serve(
                     used: b.amount
                       ? `${Math.round((b.spent / b.amount) * 100)}%`
                       : "—",
+                  })),
+                  ownBudgets: (s.ownBudgets ?? []).map((b) => ({
+                    id: b.id,
+                    name: b.name,
+                    period: b.startDate
+                      ? `${b.startDate} to ${b.endDate}${
+                        b.renewsMonthly ? ", limits per month" : ""
+                      }`
+                      : "monthly",
+                    total: m(b.amount),
+                    spent: m(b.spent),
+                    left: m(b.amount - b.spent),
+                    alertLevels: b.alertLevels,
+                    note: b.note,
+                    categories: b.categories.map((c) => ({
+                      categoryId: c.categoryId,
+                      category: cat.get(c.categoryId) ?? `#${c.categoryId}`,
+                      limit: c.limit != null ? m(c.limit) : null,
+                      spent: m(c.spent),
+                    })),
                   })),
                 }),
                 ...(want.has("autoRules") && {
@@ -688,7 +788,7 @@ Deno.serve(
               annotations: PROPOSE,
             },
             guard(async (a) => {
-              const s = await xpencToSuggest();
+              const s = await xpencToSuggest("transactions", "Transactions");
               const p = { ...a, amount: a.amountMinor };
               const bad = checkTransaction(s, p);
               if (bad) throw new ToolError(bad);
@@ -696,7 +796,7 @@ Deno.serve(
               return propose("xpenc", "add_transaction", {
                 ...rest,
                 amount: a.amountMinor,
-              }, transactionSummary(s, p));
+              }, transactionSummary(s, p), asks(s, "add_transaction"));
             }),
           );
 
@@ -719,7 +819,8 @@ Deno.serve(
               if (!isDay(a.dueDate)) {
                 throw new ToolError("dueDate must be YYYY-MM-DD");
               }
-              const { currency: cur } = await xpencToSuggest();
+              const s = await xpencToSuggest("dues", "Upcoming dues");
+              const cur = s.currency;
               const amt = a.amountMinor != null
                 ? ` ${money(a.amountMinor, cur)}`
                 : "";
@@ -737,9 +838,136 @@ Deno.serve(
                 `Reminder: ${verb}${amt} — ${a.title}, by ${
                   shortDay(a.dueDate)
                 }`,
+                asks(s, "add_reminder"),
               );
             }),
           );
+
+          /** XPENC's snapshot, for a budget change. */
+          const xpencToBudget = async () => {
+            const s = await xpencToSuggest("budgets", "Budgets");
+            const off = budgetsOff(s);
+            if (off) throw new ToolError(off);
+            return s;
+          };
+          const alertLevels = z.array(z.number().int().min(1).max(100)).max(10)
+            .optional().describe("Percent used to alert at, such as [80, 100]");
+
+          server.registerTool(
+            "propose_xpenc_budget",
+            {
+              title: "Suggest one of the user's own XPENC budgets",
+              description:
+                'Queues a new named budget ("2027") or, with id, a change to one, for the user to accept in XPENC. In a change, only what you give changes. Ids come from xpenc_plans (budgets) and xpenc_accounts (categories). Never touches the per-category budgets.',
+              inputSchema: z.object({
+                id: z.number().int().optional().describe(
+                  "The budget to change; leave out for a new one",
+                ),
+                name: z.string().trim().min(1).max(60).optional(),
+                categories: z.array(z.object({
+                  categoryId: z.number().int(),
+                  limitMinor: z.number().int().positive().optional(),
+                })).max(100).optional().describe(
+                  "Categories to add, or to give a new limit. A main category includes its sub-categories: don't list both",
+                ),
+                removeCategoryIds: z.array(z.number().int()).max(100)
+                  .optional(),
+                totalMinor: z.number().int().positive().optional().describe(
+                  "One limit over everything. Leave out to use the sum of the limits",
+                ),
+                everyMonth: z.boolean().optional().describe(
+                  "Runs every month, without dates. That's what a new one does unless it has dates",
+                ),
+                startDate: day.optional(),
+                endDate: day.optional(),
+                renewsMonthly: z.boolean().optional().describe(
+                  "With dates: true if the limits are per month (a monthly budget for 2027), false if they're for all the dates together",
+                ),
+                alertLevels,
+                note: z.string().max(200).optional(),
+              }),
+              annotations: CHANGE,
+            },
+            guard(async (a) => {
+              const s = await xpencToBudget();
+              const { totalMinor, categories, ...rest } = a;
+              const p = {
+                ...rest,
+                ...(totalMinor != null && { amount: totalMinor }),
+                ...(categories && {
+                  categories: categories.map((c) => ({
+                    categoryId: c.categoryId,
+                    ...(c.limitMinor != null && { limit: c.limitMinor }),
+                  })),
+                }),
+              };
+              const bad = checkBudget(s, p);
+              if (bad) throw new ToolError(bad);
+              const action = a.id == null ? "add_budget" : "update_budget";
+              return propose(
+                "xpenc",
+                action,
+                p,
+                budgetSummary(s, p),
+                asks(s, action),
+              );
+            }),
+          );
+
+          server.registerTool(
+            "propose_xpenc_category_budget",
+            {
+              title: "Suggest a category's monthly budget in XPENC",
+              description:
+                "Queues a new monthly limit for one category, for the user to accept in XPENC. Replaces the limit it has now.",
+              inputSchema: z.object({
+                categoryId: z.number().int(),
+                amountMinor: z.number().int().positive(),
+                alertLevels,
+                note: z.string().max(200).optional(),
+              }),
+              annotations: CHANGE,
+            },
+            guard(async (a) => {
+              const s = await xpencToBudget();
+              const bad = checkBudgetCategory(s, a.categoryId);
+              if (bad) throw new ToolError(bad);
+              const { amountMinor, ...rest } = a;
+              const name = s.categories.find((c) => c.id === a.categoryId)!
+                .name;
+              return propose(
+                "xpenc",
+                "set_category_budget",
+                { ...rest, amount: amountMinor },
+                `Set the ${name} budget to ${money(amountMinor, s.currency)}`,
+                asks(s, "set_category_budget"),
+              );
+            }),
+          );
+
+          for (const tool of XPENC_SUGGESTS) {
+            server.registerTool(
+              tool.name,
+              {
+                title: tool.title,
+                description:
+                  `${tool.description} The user accepts it in XPENC first, unless they allowed it beforehand.`,
+                inputSchema: tool.input,
+                annotations: tool.changes ? CHANGE : PROPOSE,
+              },
+              guard(async (a: Record<string, unknown>) => {
+                const s = await xpencToSuggest(tool.module, tool.moduleName);
+                const { payload, summary } = tool.make(s, a);
+                return await propose(
+                  "xpenc",
+                  tool.action,
+                  payload as Json,
+                  summary.slice(0, 300),
+                  asks(s, tool.action),
+                );
+              }),
+            );
+          }
 
           for (const tool of PLANR_SUGGESTS) {
             server.registerTool(

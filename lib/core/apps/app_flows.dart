@@ -38,8 +38,7 @@ class AppFlows {
     Future<bool> shares(AiApp app) async =>
         !await ai.sharingOff(app) && await ai.snapshot(app) != null;
     Future<bool> takesSuggestions(AiApp app) async =>
-        await shares(app) &&
-        (await ai.snapshot(app))?.data['canSuggest'] != false;
+        await shares(app) && _tapsAllowed((await ai.snapshot(app))?.data);
 
     return AppFlows(
       tripsToFitns: File('$dir/exomaps/trips.json').existsSync(),
@@ -48,5 +47,12 @@ class AppFlows {
       logsToXpenc: await takesSuggestions(AiApp.xpenc),
       logsToFitns: await takesSuggestions(AiApp.fitns),
     );
+  }
+
+  /// XPENC has its own switch for tags; the others go by the AI apps' one.
+  static bool _tapsAllowed(Map<String, Object?>? copy) {
+    if (copy == null) return false;
+    final taps = copy['taps'];
+    return taps == null ? copy['canSuggest'] != false : taps != 'off';
   }
 }

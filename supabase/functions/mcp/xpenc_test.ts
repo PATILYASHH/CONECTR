@@ -1,0 +1,71 @@
+// deno test supabase/functions/mcp/xpenc_test.ts
+import { assertEquals, assertThrows } from "jsr:@std/assert@1";
+import { writeOff, type XpencSnapshot } from "./lib.ts";
+import { XPENC_SUGGESTS } from "./xpenc.ts";
+
+const s: XpencSnapshot = {
+  format: "xpenc-ai",
+  version: 1,
+  updatedAt: 0,
+  currency: "INR",
+  writes: { goals: "ask", people: "auto" },
+  accounts: [{ id: 1, name: "HDFC", type: "bank", balance: 0 }],
+  categories: [{ id: 3, name: "Food", kind: "expense" }],
+  transactions: [],
+  people: [{ id: 2, name: "Parth", balance: 0 }],
+};
+const make = (name: string, a: Record<string, unknown>) => {
+  const t = XPENC_SUGGESTS.find((t) => t.name === name)!;
+  return t.make(s, t.input.parse(a));
+};
+
+Deno.test("a module the user keeps to themselves is refused", () => {
+  assertEquals(writeOff(s, "goals", "Goals"), null);
+  assertEquals(/Loans → Write/.test(writeOff(s, "loans", "Loans")!), true);
+  // An XPENC from before each module had its own choice.
+  const old = { ...s, writes: undefined };
+  assertEquals(writeOff(old, "transactions", "Transactions"), null);
+  assertEquals(/update/.test(writeOff(old, "goals", "Goals")!), true);
+});
+
+Deno.test("payloads use the names XPENC reads", () => {
+  assertEquals(
+    make("propose_xpenc_goal", { name: "Bike", targetMinor: 5000000 }),
+    {
+      payload: { name: "Bike", target: 5000000 },
+      summary: "New goal Bike, ₹50,000",
+    },
+  );
+  assertEquals(
+    make("propose_xpenc_person_entry", {
+      personId: 2,
+      direction: "theyOwe",
+      amountMinor: 50000,
+      date: "2026-12-30",
+    }).summary,
+    "Parth owes you ₹500 more",
+  );
+});
+
+Deno.test("what XPENC would refuse is refused here", () => {
+  const rule = {
+    name: "Rent",
+    kind: "expense",
+    amountMinor: 100,
+    accountId: 1,
+    categoryId: 3,
+    frequency: "monthly",
+    startsOn: "2027-01-01",
+  };
+  make("propose_xpenc_auto_rule", rule);
+  assertThrows(() =>
+    make("propose_xpenc_auto_rule", { ...rule, accountId: 9 })
+  );
+  assertThrows(() =>
+    make("propose_xpenc_auto_rule", { ...rule, kind: "income" })
+  );
+  assertThrows(() =>
+    make("propose_xpenc_auto_rule", { ...rule, startsOn: "soon" })
+  );
+  assertThrows(() => make("propose_xpenc_holding_price", { id: 1, price: 2 }));
+});

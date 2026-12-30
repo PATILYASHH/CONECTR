@@ -116,6 +116,7 @@ void main() {
       'payload': {'amount': 45000},
       'summary': 'Add expense ₹450',
       'createdAt': 't1',
+      'fromAi': false,
     });
     expect(announced, ['xpenc:r1']);
 
@@ -181,6 +182,32 @@ void main() {
         ['r1', 'r2'],
         reason: 'both still reach the app',
       );
+    });
+
+    test('in XPENC, a tapped tag goes by its own choice', () async {
+      void xpenc(String taps) => file('xpenc/ai/snapshot.json')
+          .writeAsStringSync(jsonEncode({
+            'updatedAt': 100,
+            'without': ['add_transaction'],
+            'taps': taps,
+          }));
+      api.waiting['xpenc'] = [
+        {...suggested('ai', 'add_transaction'), 'client_id': 'c1'},
+        suggested('tap', 'add_transaction'),
+      ];
+      xpenc('ask');
+      await round();
+      expect(announced, ['xpenc:tap']);
+      expect(
+        [for (final r in requests('xpenc')['requests'] as List) (r as Map)['fromAi']],
+        [true, false],
+      );
+
+      announced.clear();
+      api.waiting['xpenc'] = [suggested('tap2', 'add_transaction')];
+      xpenc('auto');
+      await round();
+      expect(announced, isEmpty);
     });
 
     test('is announced once if it still waits a good while later', () async {

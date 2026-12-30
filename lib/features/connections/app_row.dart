@@ -205,8 +205,8 @@ List<AppFlow> passesOn(LinkedApp app, AppFlows flows) => switch (app.id) {
       what: 'Expenses and income to XPENC',
       on: flows.logsToXpenc,
       where:
-          'In XPENC: Settings → CONECTR → Share with AI through CONECTR, and '
-          'Suggest entries',
+          'In XPENC: Settings → CONECTR → Let AI apps read, and ORBTR on '
+          'the same page',
     ),
     (
       to: AppCatalog.fitns,

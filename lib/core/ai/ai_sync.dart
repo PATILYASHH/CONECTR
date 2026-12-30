@@ -216,6 +216,8 @@ class AiSync {
   Future<SharedApiException?> _app(HaveToken token, AiApp app) async {
     final t = token.accessToken;
     var without = const <String>{};
+    // XPENC lets the user choose for ORBTR's tags apart from AI apps.
+    var tapsAlone = false;
 
     if (await _files.sharingOff(app)) {
       await _api.deleteSnapshot(t, app);
@@ -225,6 +227,7 @@ class AiSync {
       final snap = await _files.snapshot(app);
       final said = snap?.data['without'];
       if (said is List) without = said.whereType<String>().toSet();
+      tapsAlone = snap?.data['taps'] == 'auto';
       if (snap != null && snap.updatedAt != await _files.uploadedAt(app)) {
         await _api.putSnapshot(t, app, snap.data, snap.updatedAt);
         await _files.setUploaded(app, snap.updatedAt);
@@ -267,6 +270,9 @@ class AiSync {
             'summary': r['summary'],
             'createdAt': r['created_at'],
             'clientName': ?names[r['client_id']],
+            // From an AI app, or a tag tapped in ORBTR: the server fills
+            // client_id in from the sign-in, so an app can't pass as a tag.
+            'fromAi': r['client_id'] != null,
           },
       ],
       now: _now(),
@@ -283,7 +289,10 @@ class AiSync {
       if (!seen.contains(id)) {
         final since = handed[id] ?? now;
         final early = (now - since).abs() < _patience.inMilliseconds;
-        if (early && without.contains(r['action']) && !_asksAnyway(r)) {
+        final alone = app == AiApp.xpenc && r['client_id'] == null
+            ? tapsAlone
+            : without.contains(r['action']);
+        if (early && alone && !_asksAnyway(r)) {
           quiet[id] = since;
           continue;
         }

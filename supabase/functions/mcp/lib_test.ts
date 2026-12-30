@@ -6,6 +6,9 @@ import {
   asFitns,
   asPlanr,
   asXpenc,
+  budgetsOff,
+  budgetSummary,
+  checkBudget,
   checkFoodDay,
   checkPlanrList,
   checkTransaction,
@@ -182,6 +185,48 @@ Deno.test("proposed transactions are checked against the snapshot", () => {
       toAccountId: 1,
     })!,
     /two different/,
+  );
+});
+
+Deno.test("budget changes are checked against the snapshot", () => {
+  const s: XpencSnapshot = {
+    ...x,
+    ownBudgets: [{
+      id: 1,
+      name: "2027",
+      amount: 50000,
+      spent: 0,
+      renewsMonthly: true,
+      categories: [{ categoryId: 3, limit: 50000, spent: 0 }],
+    }],
+  };
+  assertMatch(budgetsOff(x)!, /Budgets/);
+  assertEquals(budgetsOff(s), null);
+  const add = { name: "Trip", categories: [{ categoryId: 3, limit: 100 }] };
+  assertEquals(checkBudget(s, add), null);
+  assertEquals(budgetSummary(s, add), 'New budget "Trip" for 1 category');
+  assertMatch(checkBudget(s, { ...add, name: undefined })!, /needs a name/);
+  assertMatch(checkBudget(s, { name: "Trip" })!, /at least one category/);
+  assertMatch(
+    checkBudget(s, { name: "Trip", categories: [{ categoryId: 3 }] })!,
+    /limitMinor/,
+  );
+  assertMatch(
+    checkBudget(s, { name: "Trip", categories: [{ categoryId: 5, limit: 1 }] })!,
+    /only count expenses/,
+  );
+  assertMatch(checkBudget(s, { ...add, amount: 50 })!, /more than the total/);
+  assertMatch(checkBudget(s, { ...add, startDate: "2027-01-01" })!, /both/);
+  // A total that was the sum follows the limits.
+  assertEquals(
+    checkBudget(s, { id: 1, categories: [{ categoryId: 3, limit: 90000 }] }),
+    null,
+  );
+  assertMatch(checkBudget(s, { id: 9, name: "x" })!, /no budget with id 9/);
+  assertMatch(checkBudget(s, { id: 1 })!, /what to change/);
+  assertMatch(
+    checkBudget(s, { id: 1, removeCategoryIds: [3] })!,
+    /at least one category/,
   );
 });
 

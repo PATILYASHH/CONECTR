@@ -42,23 +42,80 @@ export interface XTransaction {
   tags?: string[];
   currency?: string | null;
 }
+export interface XOwnBudget {
+  id: number;
+  name: string;
+  amount: number;
+  spent: number;
+  startDate?: string;
+  endDate?: string;
+  renewsMonthly: boolean;
+  alertLevels?: number[];
+  note?: string;
+  categories: { categoryId: number; limit?: number; spent: number }[];
+}
 export interface XpencSnapshot {
   format: "xpenc-ai";
   version: 1;
   updatedAt: number;
   currency: string;
-  /** False once the user turned "Suggest entries" off in XPENC. Missing
+  /** False once the user turned "Let AI apps write" off in XPENC. Missing
    * from an XPENC that can't turn it off: allowed. */
   canSuggest?: boolean;
+  /** What AI apps may change, by module: "ask" or "auto". Missing from an
+   * XPENC that only takes transactions, reminders and budgets. */
+  writes?: Record<string, string>;
+  /** The actions XPENC does without asking the user. */
+  without?: string[];
   accounts: XAccount[];
   categories: XCategory[];
   transactions: XTransaction[];
+  /** These four are only there while the user shares them. */
+  trips?: {
+    id: number;
+    name: string;
+    status: string;
+    startDate?: string;
+    endDate?: string;
+    budget?: number;
+    spent: number;
+  }[];
+  investments?: {
+    id: number;
+    group: string;
+    name: string;
+    symbol?: string;
+    quantity: number;
+    buyPrice: number; // in whole currency, not minor units
+    currentPrice: number;
+    priceUpdatedAt: string;
+    realizedPnl: number;
+    closed: boolean;
+  }[];
+  payees?: {
+    name: string;
+    paid: number;
+    received: number;
+    count: number;
+    last: string;
+  }[];
+  stats?: {
+    from: string;
+    to: string;
+    income: number;
+    expense: number;
+    byCategory: { categoryId: number; spent: number }[];
+  }[];
   budgets?: {
     categoryId: number;
     amount: number;
     period: string;
     spent: number;
   }[];
+  /** Budgets with a name of their own, such as "2027", apart from the
+   * per-category ones above. Missing while the user doesn't share budgets,
+   * and from an XPENC too old to take changes to them. */
+  ownBudgets?: XOwnBudget[];
   autoRules?: {
     id: number;
     name: string;
@@ -214,8 +271,21 @@ export function asXpenc(data: unknown): XpencSnapshot | null {
 /** Why AI apps may not suggest anything to XPENC right now, or null. */
 export function suggestionsOff(s: XpencSnapshot): string | null {
   return s.canSuggest === false
-    ? "The user turned suggestions off in XPENC, so nothing was queued. They can turn them on in XPENC: Settings → CONECTR → \"Suggest entries\". Don't try again until they say it's on."
+    ? "The user turned suggestions off in XPENC, so nothing was queued. They can turn them on in XPENC: Settings → CONECTR → \"Let AI apps write\". Don't try again until they say it's on."
     : null;
+}
+
+/** Why AI apps may not change [module] of XPENC, or null. */
+export function writeOff(
+  s: XpencSnapshot,
+  module: string,
+  name: string,
+): string | null {
+  const old = ["transactions", "dues", "budgets"].includes(module);
+  if (s.writes ? s.writes[module] : old) return null;
+  return s.writes
+    ? `The user doesn't let AI apps write ${name} in XPENC, so nothing was queued. They can allow it in XPENC: Settings → CONECTR → ${name} → Write. Don't try again until they say it's on.`
+    : `This XPENC can't take ${name} from AI apps yet. The user needs to update it.`;
 }
 
 export function asPlanr(data: unknown): PlanrSnapshot | null {
@@ -909,4 +979,105 @@ export function checkTransaction(
     }
   }
   return null;
+}
+
+// ── Budgets ────────────────────────────────────────────────────────────────
+
+/** Why budget changes can't be suggested to this XPENC, or null. */
+export function budgetsOff(s: XpencSnapshot): string | null {
+  return s.ownBudgets
+    ? null
+    : "This XPENC doesn't share budgets, so nothing was queued. The user can turn Budgets on in XPENC: Settings → CONECTR. If it's on already, XPENC needs an update.";
+}
+
+/** A change to one of the user's own budgets, or a new one without `id`. */
+export interface BudgetChange {
+  id?: number;
+  name?: string;
+  amount?: number;
+  categories?: { categoryId: number; limit?: number }[];
+  removeCategoryIds?: number[];
+  startDate?: string;
+  endDate?: string;
+  everyMonth?: boolean;
+  renewsMonthly?: boolean;
+  alertLevels?: number[];
+  note?: string;
+}
+
+/** Why a category can't have a budget, or null. */
+export function checkBudgetCategory(
+  s: XpencSnapshot,
+  id: number,
+): string | null {
+  const c = s.categories.find((c) => c.id === id);
+  if (!c) {
+    return `no category with id ${id} — call xpenc_accounts for the categories`;
+  }
+  return c.kind === "expense"
+    ? null
+    : `category "${c.name}" is for ${c.kind}; budgets only count expenses`;
+}
+
+/** What's wrong with a proposed budget change, or null. */
+export function checkBudget(s: XpencSnapshot, p: BudgetChange): string | null {
+  const old = s.ownBudgets?.find((b) => b.id === p.id);
+  if (p.id != null && !old) {
+    return `no budget with id ${p.id} — call xpenc_plans for the ids`;
+  }
+  if (p.id == null && !p.name?.trim()) return "a new budget needs a name";
+  if (old && Object.keys(p).every((k) => k === "id")) {
+    return "say what to change";
+  }
+  for (const c of p.categories ?? []) {
+    // One it already has may be archived, and so not in the list.
+    if (old?.categories.some((o) => o.categoryId === c.categoryId)) continue;
+    const bad = checkBudgetCategory(s, c.categoryId);
+    if (bad) return bad;
+  }
+  const limits = new Map(old?.categories.map((c) => [c.categoryId, c.limit]));
+  const wasSum = !!old && old.categories.length > 0 &&
+    old.categories.every((c) => c.limit != null) &&
+    old.categories.reduce((a, c) => a + c.limit!, 0) === old.amount;
+  for (const id of p.removeCategoryIds ?? []) {
+    if (!limits.delete(id)) return `category ${id} isn't in that budget`;
+  }
+  for (const c of p.categories ?? []) {
+    limits.set(c.categoryId, c.limit ?? limits.get(c.categoryId));
+  }
+  if (!limits.size) return "a budget needs at least one category";
+  const total = p.amount ?? (old && !wasSum ? old.amount : undefined);
+  const all = [...limits.values()];
+  if (total == null && all.some((l) => l == null)) {
+    return "give every category a limitMinor, or set totalMinor";
+  }
+  const sum = all.reduce<number>((a, l) => a + (l ?? 0), 0);
+  if (total != null && sum > total) {
+    return `the category limits add up to ${
+      money(sum, s.currency)
+    }, more than the total ${money(total, s.currency)}`;
+  }
+  if ((p.startDate == null) !== (p.endDate == null)) {
+    return "give both startDate and endDate";
+  }
+  if (p.startDate != null) {
+    if (p.everyMonth) return "either dates or everyMonth, not both";
+    if (!isDay(p.startDate) || !isDay(p.endDate!)) {
+      return "startDate and endDate must be YYYY-MM-DD";
+    }
+    if (p.endDate! < p.startDate) return "endDate is before startDate";
+  }
+  return null;
+}
+
+/** The line the phone shows for it; the details are under it there. */
+export function budgetSummary(s: XpencSnapshot, p: BudgetChange): string {
+  const old = s.ownBudgets?.find((b) => b.id === p.id);
+  if (!old) {
+    const n = p.categories?.length ?? 0;
+    return `New budget "${p.name!.trim()}" for ${n} ${
+      n === 1 ? "category" : "categories"
+    }`;
+  }
+  return `Change the budget "${old.name}"`;
 }
