@@ -14,9 +14,10 @@ const s: XpencSnapshot = {
   transactions: [],
   people: [{ id: 2, name: "Parth", balance: 0 }],
 };
-const make = (name: string, a: Record<string, unknown>) => {
+const now = Date.parse("2026-12-30T06:00:00Z");
+const make = (name: string, a: Record<string, unknown>, snapshot = s) => {
   const t = XPENC_SUGGESTS.find((t) => t.name === name)!;
-  return t.make(s, t.input.parse(a));
+  return t.make(snapshot, t.input.parse(a), now);
 };
 
 Deno.test("a module the user keeps to themselves is refused", () => {
@@ -68,4 +69,46 @@ Deno.test("what XPENC would refuse is refused here", () => {
     make("propose_xpenc_auto_rule", { ...rule, startsOn: "soon" })
   );
   assertThrows(() => make("propose_xpenc_holding_price", { id: 1, price: 2 }));
+});
+
+Deno.test("an Auto payment starts today or later, wherever the phone is", () => {
+  const rule = (startsOn: string) =>
+    make("propose_xpenc_auto_rule", {
+      name: "Rent",
+      kind: "expense",
+      amountMinor: 100,
+      accountId: 1,
+      categoryId: 3,
+      frequency: "monthly",
+      startsOn,
+    });
+  // 06:00 UTC on the 30th is still the 29th in Hawaii.
+  rule("2026-12-29");
+  assertThrows(() => rule("2026-12-28"), Error, "today or later");
+});
+
+Deno.test("a trip can't end before it starts", () => {
+  const trip = (startDate: string, endDate: string) =>
+    make("propose_xpenc_trip", { name: "Goa", startDate, endDate });
+  trip("2027-05-01", "2027-05-01");
+  assertThrows(() => trip("2027-05-02", "2027-05-01"), Error, "before");
+});
+
+Deno.test("a payee to rename has to be there", () => {
+  const payee = (name: string) => ({
+    name,
+    paid: 1,
+    received: 0,
+    count: 1,
+    last: "2026-12-30",
+  });
+  const rename = (from: string, payees?: ReturnType<typeof payee>[]) =>
+    make("propose_xpenc_payee_rename", { from, to: "Zomato" }, {
+      ...s,
+      payees,
+    });
+  rename("Zomatto", [payee("Zomatto")]);
+  assertThrows(() => rename("Swigy", [payee("Zomatto")]), Error, "no payee");
+  // XPENC sends the 300 largest: one it left out may still be there.
+  rename("Swigy", Array.from({ length: 300 }, (_, i) => payee(`p${i}`)));
 });

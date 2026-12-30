@@ -70,8 +70,10 @@ on Supabase so the AI apps **you** connect, such as Claude or ChatGPT, can read
 it:
 
 - **XPENC:** accounts, categories, about the last 400 days of transactions,
-  budgets, loans, goals, and what people owe or are owed.
-- **PLANR:** reminders, lists and notes.
+  budgets, Auto payments, upcoming dues, loans, goals, and what people owe or
+  are owed. Trips, investments, payees and monthly totals only if you turn
+  those on too.
+- **PLANR:** reminders, lists and notes, and the alarms and routines you share.
 - **ExoMaps:** saved places, location alarms, and trip numbers if you include
   them. Never your live location or your routes.
 - **FITNS:** goals, the last 30 days of steps, calories, protein, water and
@@ -85,8 +87,9 @@ app can only once you've approved it. What it does with what it reads is up to
 that app's own privacy policy.
 
 What an AI app suggests is kept there too, along with your answer. Nothing it
-suggests changes an app until you accept it on your phone. Turning the switch
-off in an app deletes that app's summary.
+suggests changes an app until you accept it on your phone, unless you told that
+app to let some changes in without asking (XPENC and PLANR have a setting for
+it). Turning the switch off in an app deletes that app's summary.
 
 ### Between your apps, on the phone only
 XPENC's dues go to PLANR, and ExoMaps' walks and rides (with their routes) to

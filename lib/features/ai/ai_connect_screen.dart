@@ -113,8 +113,8 @@ class _AiConnectScreenState extends ConsumerState<AiConnectScreen> {
       children: [
         const PageIntro(
           'Claude, ChatGPT and other AI apps can read what your apps send '
-          'here, and suggest entries. Nothing changes in your apps until you '
-          'accept a suggestion.',
+          'here, and suggest changes. You accept each one first, unless you '
+          'told XPENC or PLANR not to ask.',
         ),
         Section(
           title: 'What AI apps can see',

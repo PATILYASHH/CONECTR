@@ -23,6 +23,7 @@ import {
   isDay,
   metres,
   money,
+  moreOff,
   type PlanrSnapshot,
   suggestionsOff,
   summariseDays,
@@ -212,7 +213,10 @@ Deno.test("budget changes are checked against the snapshot", () => {
     /limitMinor/,
   );
   assertMatch(
-    checkBudget(s, { name: "Trip", categories: [{ categoryId: 5, limit: 1 }] })!,
+    checkBudget(s, {
+      name: "Trip",
+      categories: [{ categoryId: 5, limit: 1 }],
+    })!,
     /only count expenses/,
   );
   assertMatch(checkBudget(s, { ...add, amount: 50 })!, /more than the total/);
@@ -223,6 +227,20 @@ Deno.test("budget changes are checked against the snapshot", () => {
     null,
   );
   assertMatch(checkBudget(s, { id: 9, name: "x" })!, /no budget with id 9/);
+  // XPENC counts a sub-category in its main one, and would drop its limit.
+  const sub = { categoryId: 4, limit: 50 };
+  assertMatch(
+    checkBudget(s, { ...add, categories: [...add.categories, sub] })!,
+    /"Delivery" already counts in "Food"/,
+  );
+  assertMatch(
+    checkBudget(s, { id: 1, categories: [sub] })!,
+    /"Delivery" already counts in "Food"/,
+  );
+  assertEquals(
+    checkBudget(s, { id: 1, removeCategoryIds: [3], categories: [sub] }),
+    null,
+  );
   assertMatch(checkBudget(s, { id: 1 })!, /what to change/);
   assertMatch(
     checkBudget(s, { id: 1, removeCategoryIds: [3] })!,
@@ -323,6 +341,14 @@ Deno.test("suggestions: off only when XPENC says so", () => {
     suggestionsOff({ ...x, canSuggest: false }) ?? "",
     /turned suggestions off/,
   );
+});
+
+Deno.test("directions name the switch this XPENC has", () => {
+  const off = { ...x, canSuggest: false };
+  assertMatch(suggestionsOff(off)!, /"Suggest entries"/);
+  assertMatch(suggestionsOff({ ...off, writes: {} })!, /"Let AI apps write"/);
+  assertMatch(moreOff(x), /update/);
+  assertMatch(moreOff({ ...x, writes: {} }), /Settings → CONECTR/);
 });
 
 // ── ExoMaps ──────────────────────────────────────────────────────────────

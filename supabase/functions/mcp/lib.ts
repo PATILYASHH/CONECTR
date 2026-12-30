@@ -270,9 +270,10 @@ export function asXpenc(data: unknown): XpencSnapshot | null {
 
 /** Why AI apps may not suggest anything to XPENC right now, or null. */
 export function suggestionsOff(s: XpencSnapshot): string | null {
-  return s.canSuggest === false
-    ? "The user turned suggestions off in XPENC, so nothing was queued. They can turn them on in XPENC: Settings → CONECTR → \"Let AI apps write\". Don't try again until they say it's on."
-    : null;
+  if (s.canSuggest !== false) return null;
+  // XPENC renamed the switch when it added `writes`.
+  const name = s.writes ? "Let AI apps write" : "Suggest entries";
+  return `The user turned suggestions off in XPENC, so nothing was queued. They can turn them on in XPENC: Settings → CONECTR → "${name}". Don't try again until they say it's on.`;
 }
 
 /** Why AI apps may not change [module] of XPENC, or null. */
@@ -286,6 +287,13 @@ export function writeOff(
   return s.writes
     ? `The user doesn't let AI apps write ${name} in XPENC, so nothing was queued. They can allow it in XPENC: Settings → CONECTR → ${name} → Write. Don't try again until they say it's on.`
     : `This XPENC can't take ${name} from AI apps yet. The user needs to update it.`;
+}
+
+/** What `xpenc_more` says about a part that isn't in the snapshot. */
+export function moreOff(s: XpencSnapshot): string {
+  return s.writes
+    ? "Not shared. The user can turn it on in XPENC: Settings → CONECTR."
+    : "This XPENC can't share it yet. The user needs to update it.";
 }
 
 export function asPlanr(data: unknown): PlanrSnapshot | null {
@@ -1046,6 +1054,15 @@ export function checkBudget(s: XpencSnapshot, p: BudgetChange): string | null {
     limits.set(c.categoryId, c.limit ?? limits.get(c.categoryId));
   }
   if (!limits.size) return "a budget needs at least one category";
+  // XPENC counts a sub-category in its main one, and would drop it here.
+  for (const id of limits.keys()) {
+    const c = s.categories.find((c) => c.id === id);
+    if (c?.parent == null || !limits.has(c.parent)) continue;
+    const main = s.categories.find((m) => m.id === c.parent);
+    return `"${c.name}" already counts in "${
+      main?.name ?? `#${c.parent}`
+    }", which is in this budget too — list one of them`;
+  }
   const total = p.amount ?? (old && !wasSum ? old.amount : undefined);
   const all = [...limits.values()];
   if (total == null && all.some((l) => l == null)) {

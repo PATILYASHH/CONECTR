@@ -162,7 +162,8 @@ shortcut. A tag set up as a **CONECTR log** asks for an expense in XPENC,
 food in FITNS or water in FITNS when it's tapped. NFCC never writes into
 either app: a tap becomes the same kind of suggestion an AI app makes
 (`ai_requests`), and XPENC or FITNS applies it only when the user taps
-Accept.
+Accept. From 1.6.9, XPENC has its own switch for tags, which can also let them
+in without asking (`taps` in its AI snapshot).
 
 ```
 NFC tag ─tap─▶ NFCC ──call("propose")──▶ NfccProvider (CONECTR)

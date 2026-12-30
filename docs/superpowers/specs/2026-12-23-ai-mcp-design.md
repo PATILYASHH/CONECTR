@@ -204,12 +204,17 @@ Read (`readOnlyHint`): `get_status`, `xpenc_accounts`, `xpenc_transactions`
 (date range, account, category, search, type, limit), `xpenc_spending`
 (totals by category / month / account / payee over a range), `xpenc_budgets`,
 `xpenc_auto_rules`, `xpenc_loans_goals`, `xpenc_people`, `xpenc_dues`,
+`xpenc_more` (trips, investments, payees, monthly stats),
 `planr_reminders` (open/done, range, search, list), `planr_alarms`,
 `planr_routines` (and what one can use on this phone), `planr_notes`
 (search), `list_requests`.
 
 Propose: `propose_xpenc_transaction`, `propose_xpenc_reminder`,
 `propose_xpenc_budget`, `propose_xpenc_category_budget`,
+`propose_xpenc_account`, `propose_xpenc_loan`, `propose_xpenc_goal`,
+`propose_xpenc_person_entry`, `propose_xpenc_auto_rule`,
+`propose_xpenc_trip`, `propose_xpenc_holding`, `propose_xpenc_holding_price`,
+`propose_xpenc_payee_rename`,
 `propose_planr_reminder`, `propose_planr_update`, `propose_planr_list`,
 `propose_planr_alarm`, `propose_planr_alarm_change`,
 `propose_planr_alarm_group`, `propose_planr_routine`,

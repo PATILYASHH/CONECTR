@@ -47,7 +47,7 @@ Backup, sync across phones, and friends, so your apps never need the internet th
 - 🛡️ **Never overwrites newer data.** Uploads are fast-forward only: a phone never pushes over another phone's backup it hasn't taken in yet.
 - ⏱️ **Auto-sync** in the background, after every new backup or hourly.
 - 👥 **Friends & shared entries.** Add friends by exact username and keep a shared owes/dues ledger that's the same on both phones. Every entry is accepted by the other side.
-- 🤖 **Use with AI apps.** Connect Claude, ChatGPT or any MCP app to CONECTR. It can read what XPENC, PLANR, ExoMaps and FITNS share, and suggest entries, reminders, places and meals, which you accept in the app. Tell it "I had an ice cream" and FITNS asks whether to log it. Set it up in CONECTR → **Connections → AI apps** (or Settings → AI apps). That page has the server address and the steps for each AI app. Sharing is off until you turn it on in each app.
+- 🤖 **Use with AI apps.** Connect Claude, ChatGPT or any MCP app to CONECTR. It can read what XPENC, PLANR, ExoMaps and FITNS share, and suggest entries, budgets, reminders, places and meals. You accept each one in the app, unless you told XPENC or PLANR not to ask. Tell it "I had an ice cream" and FITNS asks whether to log it. Set it up in CONECTR → **Connections → AI apps** (or Settings → AI apps). That page has the server address and the steps for each AI app. Sharing is off until you turn it on in each app.
 - 🔑 **Sign in with Google, email or GitHub.** Tokens stay in Android's secure storage.
 
 How it all works, and why: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)

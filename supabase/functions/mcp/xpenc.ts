@@ -32,8 +32,12 @@ export interface XpencTool {
   changes?: boolean;
   // deno-lint-ignore no-explicit-any
   input: z.ZodObject<any>;
-  // deno-lint-ignore no-explicit-any
-  make(s: XpencSnapshot, a: any): { payload: Payload; summary: string };
+  make(
+    s: XpencSnapshot,
+    // deno-lint-ignore no-explicit-any
+    a: any,
+    now?: number,
+  ): { payload: Payload; summary: string };
 }
 
 function days(a: Record<string, unknown>, ...fields: string[]) {
@@ -177,8 +181,13 @@ export const XPENC_SUGGESTS: XpencTool[] = [
       payee: z.string().max(80).optional(),
       note,
     }),
-    make: (s, { amountMinor, ...a }) => {
+    make: (s, { amountMinor, ...a }, now = Date.now()) => {
       days(a, "startsOn");
+      // The phone's own day isn't known here: the earliest there is anywhere.
+      const today = new Date(now - 12 * 3600000).toISOString().slice(0, 10);
+      if (a.startsOn < today) {
+        throw new ToolError("startsOn must be today or later");
+      }
       const acc = account(s, a.accountId);
       const c = s.categories.find((c) => c.id === a.categoryId);
       if (c?.kind !== a.kind) {
@@ -208,6 +217,9 @@ export const XPENC_SUGGESTS: XpencTool[] = [
     }),
     make: (s, { budgetMinor, ...a }) => {
       days(a, "startDate", "endDate");
+      if (a.startDate && a.endDate && a.endDate < a.startDate) {
+        throw new ToolError("endDate is before startDate");
+      }
       return {
         payload: { ...a, ...(budgetMinor != null && { budget: budgetMinor }) },
         summary: `New trip ${a.name}${
@@ -278,9 +290,18 @@ export const XPENC_SUGGESTS: XpencTool[] = [
       from: z.string().min(1).max(80).describe("Exactly as xpenc_more has it"),
       to: z.string().trim().min(1).max(80),
     }),
-    make: (_s, a) => ({
-      payload: a,
-      summary: `Rename the payee ${a.from} to ${a.to}`,
-    }),
+    make: (s, a) => {
+      // XPENC sends the 300 largest: with fewer, that's everyone.
+      const all = s.payees && s.payees.length < 300 ? s.payees : null;
+      if (all && !all.some((p) => p.name === a.from)) {
+        throw new ToolError(
+          `no payee "${a.from}" — call xpenc_more for the names`,
+        );
+      }
+      return {
+        payload: a,
+        summary: `Rename the payee ${a.from} to ${a.to}`,
+      };
+    },
   },
 ];

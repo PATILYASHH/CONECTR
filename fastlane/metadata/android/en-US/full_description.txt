@@ -14,7 +14,7 @@ A phone never uploads over a newer backup it hasn't taken in yet, so an old phon
 
 <b>More, if you want it</b>
 • Friends: find people by exact username and keep a shared list of who owes whom, the same on both phones.
-• AI apps: let Claude, ChatGPT or another AI app read what you choose to share and suggest entries. It's off until you turn it on, and nothing changes in your apps until you accept it.
+• AI apps: let Claude, ChatGPT or another AI app read what you choose to share and suggest changes. It's off until you turn it on, and you accept each change first, unless you told that app not to ask.
 
 <b>Good to know</b>
 • You need an account: sign in with an email address or GitHub. Accounts, friends and ExoCloud run on ExoSynk Labs' server. Its code is in the same repository, and you can build CONECTR for a server of your own.

@@ -50,6 +50,7 @@ import {
   type Json,
   metres,
   money,
+  moreOff,
   type PlanrSnapshot,
   shortDay,
   suggestionsOff,
@@ -143,7 +144,7 @@ const NAMES: Record<App, string> = {
 
 const NOT_SHARED: Record<App, string> = {
   xpenc:
-    'XPENC isn\'t shared with AI yet. In XPENC: Settings → CONECTR → "Let AI apps read", then open XPENC once.',
+    'XPENC isn\'t shared with AI yet. In XPENC: Settings → CONECTR → "Let AI apps read" ("Share with AI through CONECTR" before XPENC 1.6.9), then open XPENC once.',
   planr:
     'PLANR isn\'t shared with AI yet. In PLANR: Settings → Connected apps → "Share with AI through CONECTR", then open PLANR once.',
   exomaps:
@@ -550,8 +551,7 @@ Deno.serve(
                 ...Object.fromEntries(
                   want.map((k) => [
                     k,
-                    parts[k]() ??
-                      "Not shared. The user can turn it on in XPENC: Settings → CONECTR.",
+                    parts[k]() ?? moreOff(s),
                   ]),
                 ),
               });
@@ -793,10 +793,16 @@ Deno.serve(
               const bad = checkTransaction(s, p);
               if (bad) throw new ToolError(bad);
               const { amountMinor: _drop, ...rest } = a;
-              return propose("xpenc", "add_transaction", {
-                ...rest,
-                amount: a.amountMinor,
-              }, transactionSummary(s, p), asks(s, "add_transaction"));
+              return propose(
+                "xpenc",
+                "add_transaction",
+                {
+                  ...rest,
+                  amount: a.amountMinor,
+                },
+                transactionSummary(s, p),
+                asks(s, "add_transaction"),
+              );
             }),
           );
 
