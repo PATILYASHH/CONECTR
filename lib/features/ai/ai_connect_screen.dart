@@ -5,15 +5,16 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:url_launcher/url_launcher.dart';
 
-import '../../core/ai/ai_files.dart';
 import '../../core/ai/ai_sync.dart';
-import '../../core/apps/app_catalog.dart';
 import '../../core/config/app_config.dart';
 import '../../core/notifications/app_notifications.dart';
-import '../../core/widgets/app_icon.dart';
+import '../../core/format/when.dart';
 import '../../core/widgets/app_page.dart';
+import '../../core/widgets/open_xpenc_button.dart';
 import '../../core/widgets/section.dart';
+import '../connections/app_row.dart';
 import '../connections/xpenc_status.dart';
+import 'ai_shares.dart';
 
 /// CONECTR's MCP server: the address AI apps connect to.
 String get mcpServerUrl => '${AppConfig.supabaseUrl}/functions/v1/mcp';
@@ -21,31 +22,9 @@ String get mcpServerUrl => '${AppConfig.supabaseUrl}/functions/v1/mcp';
 /// Where the user sees and removes the AI apps they allowed.
 const aiAccessUrl = 'https://conectr.exosynk.com/oauth/consent';
 
-/// Per app: off, not set up yet, or sharing (with when it last went up).
-typedef AiAppState = ({bool inUse, bool off, int uploadedAt});
-
-final aiAppStatesProvider = FutureProvider.autoDispose<Map<AiApp, AiAppState>>((
-  ref,
-) async {
-  final files = AiFiles();
-  return {
-    for (final app in AiApp.values)
-      app: (
-        inUse: await files.inUse(app),
-        off: await files.sharingOff(app),
-        uploadedAt: await files.uploadedAt(app),
-      ),
-  };
-});
-
-/// How the last sync for AI ended — this screen's or the background's.
-final aiLastSyncProvider =
-    FutureProvider.autoDispose<({String result, int at})?>(
-      (ref) => AiFiles().lastSync(),
-    );
-
-/// "AI apps": how to connect Claude, ChatGPT and other AI apps to CONECTR's
-/// MCP server, what the user's apps share with them, and who has access.
+/// "AI apps": what the user's apps share with AI apps and how old that is,
+/// how to connect Claude, ChatGPT and others to CONECTR's MCP server, and
+/// who has access.
 class AiConnectScreen extends ConsumerStatefulWidget {
   const AiConnectScreen({super.key});
 
@@ -55,6 +34,39 @@ class AiConnectScreen extends ConsumerStatefulWidget {
 
 class _AiConnectScreenState extends ConsumerState<AiConnectScreen> {
   bool _syncing = false;
+  late final AppLifecycleListener _lifecycle;
+
+  @override
+  void initState() {
+    super.initState();
+    _lifecycle = AppLifecycleListener(onResume: _onResume);
+    // Connections keeps these from when it was built; what the background
+    // sent since shows from the start.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _readAgain();
+    });
+  }
+
+  @override
+  void dispose() {
+    _lifecycle.dispose();
+    super.dispose();
+  }
+
+  void _readAgain() => ref
+    ..invalidate(aiAppStatesProvider)
+    ..invalidate(aiLastSyncProvider);
+
+  /// Back from an app that was just opened: what it handed over goes out
+  /// now, and its row is right again. Quiet, because nobody asked for it.
+  Future<void> _onResume() async {
+    _readAgain();
+    await AiSync(
+      announce: AppNotifications.aiSuggestion,
+      withdraw: AppNotifications.aiSuggestionGone,
+    ).run(wait: const Duration(seconds: 10));
+    if (mounted) _readAgain();
+  }
 
   void _copy(String text, String what) {
     Clipboard.setData(ClipboardData(text: text));
@@ -84,9 +96,7 @@ class _AiConnectScreenState extends ConsumerState<AiConnectScreen> {
     }
     if (!mounted) return;
     setState(() => _syncing = false);
-    ref
-      ..invalidate(aiAppStatesProvider)
-      ..invalidate(aiLastSyncProvider);
+    _readAgain();
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(content: Text(message), duration: const Duration(seconds: 6)),
     );
@@ -95,20 +105,43 @@ class _AiConnectScreenState extends ConsumerState<AiConnectScreen> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final states = ref.watch(aiAppStatesProvider).value;
+    final last = ref.watch(aiLastSyncProvider).value;
     final url = mcpServerUrl;
 
     return AppPage(
       title: const Text('AI apps'),
       children: [
         const PageIntro(
-          'Connect Claude, ChatGPT or another AI app. It can then read what '
-          'your apps share, answer questions about your money, plans and '
-          'training, and suggest entries. Nothing changes in your apps until '
-          'you accept a suggestion.',
+          'Claude, ChatGPT and other AI apps can read what your apps send '
+          'here, and suggest entries. Nothing changes in your apps until you '
+          'accept a suggestion.',
         ),
         Section(
-          title: 'Server address',
+          title: 'What AI apps can see',
+          children: [
+            for (final (source, share) in ref.watch(aiSharesProvider))
+              _ShareRow(source: source, share: share),
+            ListTile(
+              leading: const Icon(Icons.sync),
+              title: const Text('Sync now'),
+              subtitle: Text(
+                [
+                  if (last != null) _lastSync(last),
+                  'Syncs by itself every 15 minutes',
+                ].join('\n'),
+              ),
+              trailing: _syncing
+                  ? const SizedBox.square(
+                      dimension: 20,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : null,
+              onTap: _syncing ? null : _syncNow,
+            ),
+          ],
+        ),
+        Section(
+          title: 'Connect an AI app',
           children: [
             ListTile(
               leading: const Icon(Icons.link),
@@ -128,40 +161,6 @@ class _AiConnectScreenState extends ConsumerState<AiConnectScreen> {
                 onPressed: () => _copy(url, 'Address'),
               ),
             ),
-          ],
-        ),
-        Section(
-          title: '1. Turn on sharing',
-          children: [
-            _AppTile(
-              app: AppCatalog.xpenc,
-              where:
-                  'Settings → CONECTR → Share with AI through '
-                  'CONECTR',
-              state: states?[AiApp.xpenc],
-            ),
-            _AppTile(
-              app: AppCatalog.planr,
-              where:
-                  'Settings → Connected apps → Share with AI through '
-                  'CONECTR',
-              state: states?[AiApp.planr],
-            ),
-            _AppTile(
-              app: AppCatalog.exomaps,
-              where: 'Settings → CONECTR → Share with AI apps',
-              state: states?[AiApp.exomaps],
-            ),
-            _AppTile(
-              app: AppCatalog.fitns,
-              where: 'Settings → CONECTR → AI suggestions',
-              state: states?[AiApp.fitns],
-            ),
-          ],
-        ),
-        Section(
-          title: '2. Add CONECTR in your AI app',
-          children: [
             _Steps(
               icon: Icons.auto_awesome_outlined,
               title: 'Claude (web, desktop and mobile)',
@@ -210,7 +209,7 @@ class _AiConnectScreenState extends ConsumerState<AiConnectScreen> {
           ],
         ),
         Section(
-          title: '3. Ask, then accept',
+          title: 'Ask, then accept',
           children: [
             ListTile(
               leading: const Icon(Icons.notifications_outlined),
@@ -223,23 +222,6 @@ class _AiConnectScreenState extends ConsumerState<AiConnectScreen> {
                 'Suggestions arrive as a notification. Accept them '
                 'there, or in the app they are for.',
               ),
-            ),
-            ListTile(
-              leading: const Icon(Icons.sync),
-              title: const Text('Sync now'),
-              subtitle: Text(switch (ref.watch(aiLastSyncProvider).value) {
-                null => 'CONECTR also syncs by itself every 15 minutes',
-                final last =>
-                  'Last: ${last.result} · ${_AppTile._ago(last.at)}\n'
-                      'CONECTR also syncs by itself every 15 minutes',
-              }),
-              trailing: _syncing
-                  ? const SizedBox.square(
-                      dimension: 20,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    )
-                  : null,
-              onTap: _syncing ? null : _syncNow,
             ),
           ],
         ),
@@ -266,65 +248,47 @@ class _AiConnectScreenState extends ConsumerState<AiConnectScreen> {
   }
 }
 
-class _AppTile extends StatelessWidget {
-  const _AppTile({required this.app, required this.where, this.state});
+/// "Last sync 3 min ago", and how it ended when that wasn't well.
+String _lastSync(({String result, int at}) last) {
+  final ago = formatAgo(DateTime.fromMillisecondsSinceEpoch(last.at));
+  final well = last.result == AiSync.describe(AiSyncOutcome.synced, null);
+  return well ? 'Last sync $ago' : 'Last sync $ago: ${last.result}';
+}
 
-  final LinkedApp app;
-  final String where;
-  final AiAppState? state;
+/// What AI apps can read of one app. Opening the app is what sends new data,
+/// and where sharing is turned on.
+class _ShareRow extends StatelessWidget {
+  const _ShareRow({required this.source, required this.share});
+
+  final AiSource source;
+  final AiShare share;
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final s = state;
-    final sharing = s != null && s.inUse && !s.off;
-    final status = switch (s) {
-      null => '',
-      _ when !s.inUse => 'Not turned on yet',
-      _ when s.off => 'Off',
-      _ when s.uploadedAt == 0 => 'On, waiting to upload',
-      _ => 'On, last shared ${_ago(s.uploadedAt)}',
-    };
-    return Padding(
-      padding: const EdgeInsets.all(16),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          AppIcon(app: app, size: 36),
-          const SizedBox(width: 14),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(app.name, style: theme.textTheme.titleMedium),
-                const SizedBox(height: 2),
-                StatusLine(
-                  tone: sharing ? StatusTone.ok : StatusTone.off,
-                  text: status,
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  'In ${app.name}: $where',
-                  style: theme.textTheme.bodyMedium?.copyWith(
-                    color: theme.colorScheme.onSurfaceVariant,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
+    final (tone, icon) = switch (share.kind) {
+      AiShareKind.fresh => (StatusTone.ok, Icons.check_circle_outline),
+      AiShareKind.old => (StatusTone.attention, Icons.error_outline),
+      AiShareKind.waiting => (StatusTone.busy, Icons.schedule),
+      // Gone from the phone, but not from what AI apps read.
+      AiShareKind.notHere when share.shared => (
+        StatusTone.attention,
+        Icons.error_outline,
       ),
+      _ => (StatusTone.off, null),
+    };
+    final opens = switch (share.kind) {
+      AiShareKind.old => true,
+      AiShareKind.off => !share.shared,
+      _ => false,
+    };
+    return AppLine(
+      app: source.app,
+      tone: tone,
+      icon: icon,
+      line: share.text,
+      hint: share.hint,
+      action: opens ? ('Open', () => openApp(context, source.app)) : null,
     );
-  }
-
-  static String _ago(int ms) {
-    final d = DateTime.now().difference(
-      DateTime.fromMillisecondsSinceEpoch(ms),
-    );
-    if (d.inMinutes < 1) return 'just now';
-    if (d.inHours < 1) return '${d.inMinutes} min ago';
-    if (d.inDays < 1) return '${d.inHours} h ago';
-    return '${d.inDays} d ago';
   }
 }
 

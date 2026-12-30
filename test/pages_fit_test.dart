@@ -1,8 +1,10 @@
+import 'package:conectr/core/ai/ai_files.dart';
 import 'package:conectr/core/apps/app_catalog.dart';
 import 'package:conectr/core/apps/sync_app.dart';
 import 'package:conectr/core/backup/backup_destination.dart';
 import 'package:conectr/core/friends/friendship.dart';
 import 'package:conectr/features/ai/ai_connect_screen.dart';
+import 'package:conectr/features/ai/ai_shares.dart';
 import 'package:conectr/features/auth/email_login_screen.dart';
 import 'package:conectr/features/auth/login_screen.dart';
 import 'package:conectr/features/connections/connections_screen.dart';
@@ -21,6 +23,7 @@ import 'package:conectr/features/sync/backup_screen.dart';
 import 'package:conectr/features/sync/connect_github_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'support/pages.dart';
@@ -49,6 +52,15 @@ void main() {
     connected: false,
   );
 
+  const oldData = World(
+    aiAges: {
+      AiApp.xpenc: Duration(minutes: 2),
+      AiApp.planr: Duration(minutes: 28),
+      AiApp.fitns: Duration(days: 2),
+      AiApp.exomaps: Duration(days: 3),
+    },
+  );
+
   final pages = <String, (Widget, World)>{
     'Dashboard': (const DashboardScreen(), busyWorld),
     'Dashboard, all well': (const DashboardScreen(), const World()),
@@ -67,6 +79,12 @@ void main() {
       '${app.name}, not here': (LinkedAppScreen(app: app), newWorld),
     },
     'AI apps': (const AiConnectScreen(), const World()),
+    'AI apps, old data': (const AiConnectScreen(), oldData),
+    'AI apps, nothing shared': (
+      const AiConnectScreen(),
+      const World(aiAges: {}),
+    ),
+    'AI apps, no apps': (const AiConnectScreen(), newWorld),
     'Back up to': (const ChooseDestinationScreen(), const World()),
     'Google Drive': (const ConnectDriveScreen(), newWorld),
     'GitHub': (const ConnectGithubScreen(), newWorld),
@@ -194,6 +212,62 @@ void main() {
     }
     expect(find.text('Shares with FITNS and PLANR'), findsOneWidget);
     expect(find.text('Logs to XPENC'), findsOneWidget);
+  });
+
+  testWidgets('Connections says when AI apps read old data', (tester) async {
+    await showPage(tester, const ConnectionsScreen(), world: oldData);
+    expect(find.text('4 apps shared, 2 need opening'), findsOneWidget);
+    await showPage(
+      tester,
+      const ConnectionsScreen(),
+      world: const World(aiAges: {}),
+    );
+    expect(find.textContaining('suggest entries you approve'), findsOneWidget);
+  });
+
+  testWidgets('AI apps starts with the apps, old ones to open', (tester) async {
+    await showPage(tester, const AiConnectScreen(), world: oldData);
+    final last = tester.getRect(find.text('ExoMaps'));
+    for (final app in ['XPENC', 'PLANR', 'FITNS']) {
+      expect(tester.getRect(find.text(app)).top, lessThan(last.top));
+    }
+    expect(
+      tester.getRect(find.text('Connect an AI app')).top,
+      greaterThan(last.bottom),
+    );
+    expect(find.text('Sent 2 min ago'), findsOneWidget);
+    expect(find.text('Sent 2 days ago'), findsOneWidget);
+    expect(find.text('Open it to send new data'), findsNWidgets(2));
+    // Only the two old ones have the button.
+    expect(find.widgetWithText(FilledButton, 'Open'), findsNWidgets(2));
+    expect(find.bySemanticsLabel('Open FITNS'), findsOneWidget);
+    expect(find.bySemanticsLabel('Open ExoMaps'), findsOneWidget);
+  });
+
+  testWidgets('AI apps reads everything again on coming back', (tester) async {
+    await showPage(tester, const AiConnectScreen(), world: oldData);
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(AiConnectScreen)),
+    );
+    var reads = 0;
+    container.listen(aiAppStatesProvider, (_, next) {
+      if (next.hasValue && !next.isLoading) reads++;
+    });
+    for (final state in [
+      AppLifecycleState.inactive,
+      AppLifecycleState.hidden,
+      AppLifecycleState.paused,
+      AppLifecycleState.hidden,
+      AppLifecycleState.inactive,
+      AppLifecycleState.resumed,
+    ]) {
+      tester.binding.handleAppLifecycleStateChanged(state);
+    }
+    for (var i = 0; i < 5; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(reads, greaterThan(0));
+    expect(tester.takeException(), isNull);
   });
 }
 

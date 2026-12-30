@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/apps/sync_app.dart';
 import '../../core/providers.dart';
+import '../ai/ai_shares.dart';
 import '../connections/connections_screen.dart';
 import '../dashboard/dashboard_screen.dart';
 import '../friends/friends_controller.dart';
@@ -52,7 +53,9 @@ class _HomeShellState extends ConsumerState<HomeShell>
     }
     ref
       ..invalidate(packageInstalledProvider)
-      ..invalidate(appFlowsProvider);
+      ..invalidate(appFlowsProvider)
+      ..invalidate(aiAppStatesProvider)
+      ..invalidate(aiLastSyncProvider);
   }
 
   @override

@@ -39,4 +39,15 @@ void main() {
     expect(inline(DateTime(2026, 9, 3, 8, 5)), 'Sep 3, 8:05\u202fAM');
     expect(inline(now.subtract(const Duration(minutes: 5))), '5 min ago');
   });
+
+  test('how long ago, in whole units', () {
+    String ago(Duration d) => formatAgo(now.subtract(d), now: now);
+    expect(ago(Duration.zero), 'just now');
+    expect(ago(const Duration(minutes: -5)), 'just now');
+    expect(ago(const Duration(minutes: 59)), '59 min ago');
+    expect(ago(const Duration(hours: 1)), '1 hour ago');
+    expect(ago(const Duration(hours: 23)), '23 hours ago');
+    expect(ago(const Duration(days: 1)), '1 day ago');
+    expect(ago(const Duration(days: 45)), '45 days ago');
+  });
 }

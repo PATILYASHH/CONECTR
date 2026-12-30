@@ -53,30 +53,50 @@ class AppRow extends ConsumerWidget {
         ? ('Get', () => openLink(download))
         : null;
 
-    return _Row(app: app, tone: tone, line: line, action: action, onTap: open);
+    return AppLine(
+      app: app,
+      tone: tone,
+      line: line,
+      action: action,
+      onTap: open,
+    );
   }
 }
 
-class _Row extends StatelessWidget {
-  const _Row({
+/// An app's icon and name, how it's doing, and one button: beside them, or
+/// under them when the text is large.
+class AppLine extends StatelessWidget {
+  const AppLine({
+    super.key,
     required this.app,
     required this.tone,
     required this.line,
-    required this.action,
-    required this.onTap,
+    this.icon,
+    this.hint,
+    this.action,
+    this.onTap,
   });
 
   final LinkedApp app;
   final StatusTone tone;
   final String line;
+
+  /// In front of [line], instead of the linked rings.
+  final IconData? icon;
+
+  /// A second, quieter line: what to do about the first.
+  final String? hint;
   final (String, VoidCallback)? action;
-  final VoidCallback onTap;
+
+  /// Opens the app's page. Without one the row has no arrow.
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final large = hasLargeText(context);
     final action = this.action;
+    final hint = this.hint;
     final button = action == null
         ? null
         : FilledButton(
@@ -110,7 +130,16 @@ class _Row extends StatelessWidget {
                 children: [
                   Text(app.name, style: theme.textTheme.titleMedium),
                   const SizedBox(height: 2),
-                  StatusLine(tone: tone, text: line),
+                  StatusLine(tone: tone, text: line, icon: icon),
+                  if (hint != null) ...[
+                    const SizedBox(height: 2),
+                    Text(
+                      hint,
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
                   if (large && button != null) ...[
                     const SizedBox(height: 8),
                     button,
@@ -118,14 +147,16 @@ class _Row extends StatelessWidget {
                 ],
               ),
             ),
-            const SizedBox(width: 8),
-            if (button != null && !large)
-              button
-            else
+            if (button != null && !large) ...[
+              const SizedBox(width: 8),
+              button,
+            ] else if (onTap != null) ...[
+              const SizedBox(width: 8),
               Icon(
                 Icons.chevron_right,
                 color: theme.colorScheme.onSurfaceVariant,
               ),
+            ],
           ],
         ),
       ),

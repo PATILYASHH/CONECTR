@@ -13,7 +13,7 @@ import 'package:conectr/core/profile/profile_repository.dart';
 import 'package:conectr/core/providers.dart';
 import 'package:conectr/core/supabase/auth_service.dart';
 import 'package:conectr/core/theme/app_theme.dart';
-import 'package:conectr/features/ai/ai_connect_screen.dart';
+import 'package:conectr/features/ai/ai_shares.dart';
 import 'package:conectr/core/ai/ai_files.dart';
 import 'package:conectr/features/friends/friends_controller.dart';
 import 'package:conectr/features/friends/shared_sync_runner.dart';
@@ -143,6 +143,11 @@ class World {
     this.friends = const [],
     this.requests = const [],
     this.keyCheck,
+    this.aiAges = const {
+      AiApp.xpenc: Duration(minutes: 10),
+      AiApp.exomaps: Duration(minutes: 10),
+      AiApp.fitns: Duration(minutes: 10),
+    },
   });
 
   final BackupDestination? destination;
@@ -156,6 +161,9 @@ class World {
   final List<FriendLink> friends;
   final List<FriendLink> requests;
   final String? keyCheck;
+
+  /// How long ago each app that shares with AI apps last sent its data.
+  final Map<AiApp, Duration> aiAges;
 
   List<Override> get overrides => [
     authServiceProvider.overrideWithValue(_Auth()),
@@ -211,16 +219,22 @@ class World {
         FriendsOverview(myId: me.id, friends: friends, incoming: requests),
       ),
     ),
-    aiAppStatesProvider.overrideWith(
-      (ref) async => {
+    aiAppStatesProvider.overrideWith((ref) async {
+      final now = DateTime.now();
+      int sent(AiApp app) => switch (aiAges[app]) {
+        null => 0,
+        final ago => now.subtract(ago).millisecondsSinceEpoch,
+      };
+      return {
         for (final app in AiApp.values)
           app: (
-            inUse: app != AiApp.planr,
+            inUse: aiAges.containsKey(app),
             off: false,
-            uploadedAt: DateTime.now().millisecondsSinceEpoch - 600000,
+            handedAt: sent(app),
+            uploadedAt: sent(app),
           ),
-      },
-    ),
+      };
+    }),
     aiLastSyncProvider.overrideWith((ref) async => null),
   ];
 }

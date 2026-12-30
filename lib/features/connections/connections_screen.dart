@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/apps/app_catalog.dart';
 import '../../core/apps/sync_app.dart';
@@ -6,6 +7,7 @@ import '../../core/config/links.dart';
 import '../../core/widgets/app_page.dart';
 import '../../core/widgets/section.dart';
 import '../ai/ai_connect_screen.dart';
+import '../ai/ai_shares.dart';
 import '../sync/backup_gate.dart';
 import 'app_row.dart';
 import 'linked_app_screen.dart';
@@ -38,11 +40,12 @@ Future<void> openLinkedApp(NavigatorState navigator, LinkedApp app) {
 }
 
 /// The Connections tab: every app Connector works with, and AI apps.
-class ConnectionsScreen extends StatelessWidget {
+class ConnectionsScreen extends ConsumerWidget {
   const ConnectionsScreen({super.key});
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final shared = aiSharesLine(ref.watch(aiSharesProvider).map((s) => s.$2));
     return AppPage(
       title: const Text('Connections'),
       children: [
@@ -63,8 +66,9 @@ class ConnectionsScreen extends StatelessWidget {
             ListTile(
               leading: const Icon(Icons.auto_awesome_outlined),
               title: const Text('Claude, ChatGPT and more'),
-              subtitle: const Text(
-                'They read what you share and suggest entries you approve',
+              subtitle: Text(
+                shared ??
+                    'They read what you share and suggest entries you approve',
               ),
               trailing: const Icon(Icons.chevron_right),
               onTap: () => Navigator.of(context).push(

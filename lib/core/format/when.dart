@@ -42,3 +42,15 @@ String formatWhenInline(DateTime time, {DateTime? now}) {
   }
   return when;
 }
+
+/// "just now", "5 min ago", "3 hours ago", "2 days ago": how old something
+/// is, where that matters more than when it was.
+String formatAgo(DateTime time, {DateTime? now}) {
+  final ago = (now ?? DateTime.now()).difference(time);
+  String count(int n, String unit) => '$n $unit${n == 1 ? '' : 's'} ago';
+  // Under zero after the phone's clock was set back.
+  if (ago < const Duration(minutes: 1)) return 'just now';
+  if (ago < const Duration(hours: 1)) return '${ago.inMinutes} min ago';
+  if (ago < const Duration(days: 1)) return count(ago.inHours, 'hour');
+  return count(ago.inDays, 'day');
+}

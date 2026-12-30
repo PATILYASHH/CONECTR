@@ -162,10 +162,18 @@ final appStatusProvider = Provider.family<XpencStatus, SyncApp>((ref, app) {
 /// How an app's connection stands: Connector's rings, linked or apart, and
 /// the words for it. Monochrome, so only trouble gets a colour.
 class StatusLine extends StatelessWidget {
-  const StatusLine({super.key, required this.tone, required this.text});
+  const StatusLine({
+    super.key,
+    required this.tone,
+    required this.text,
+    this.icon,
+  });
 
   final StatusTone tone;
   final String text;
+
+  /// Instead of the linked rings, where it isn't about being connected.
+  final IconData? icon;
 
   @override
   Widget build(BuildContext context) {
@@ -192,10 +200,12 @@ class StatusLine extends StatelessWidget {
               MediaQuery.textScalerOf(context).scale(style?.fontSize ?? 14) *
               (style?.height ?? 1.4),
           child: Center(
-            child: LinkMark(
-              linked: tone != StatusTone.off,
-              color: tone == StatusTone.ok ? scheme.onSurface : color,
-            ),
+            child: icon == null
+                ? LinkMark(
+                    linked: tone != StatusTone.off,
+                    color: tone == StatusTone.ok ? scheme.onSurface : color,
+                  )
+                : Icon(icon, size: 18, color: color),
           ),
         ),
         const SizedBox(width: 8),
