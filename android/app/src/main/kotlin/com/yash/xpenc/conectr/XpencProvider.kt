@@ -53,6 +53,8 @@ import org.json.JSONObject
  * - `call("dues", json)`: XPENC's upcoming dues, kept in `xpenc/dues.json`
  *   for PLANR ([PlanrProvider]). A null [arg] means XPENC stopped sharing
  *   them, and the file goes.
+ * - `call("prices" | "priceSearch", json)`: prices of funds and coins from
+ *   the internet, for XPENC's investments ([Prices]). Nothing is kept.
  *
  * Answers only XPENC: the caller must be `com.yash.xpenc`, signed by one of
  * [XPENC_CERTS]. A debuggable Connector build skips the certificate check,
@@ -70,9 +72,12 @@ class XpencProvider : ContentProvider() {
 
     override fun call(method: String, arg: String?, extras: Bundle?): Bundle? {
         val context = context ?: return null
-        if (method !in METHODS && method !in AiHandoff.METHODS) return null
+        if (method !in METHODS && method !in AiHandoff.METHODS && method !in Prices.METHODS) return null
         if (!callerIsXpenc(context)) throw SecurityException("Only XPENC may read this.")
         if (method in AiHandoff.METHODS) return AiHandoff.call(context, "xpenc", method, arg, extras)
+        if (method in Prices.METHODS) {
+            return Bundle().apply { putString("json", Prices.call(method, arg)) }
+        }
         return when (method) {
             "friends" -> Bundle().apply { putString("json", newestFriends(context)) }
             "shared" -> Bundle().apply {
