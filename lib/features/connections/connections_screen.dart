@@ -4,24 +4,25 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/apps/app_catalog.dart';
 import '../../core/apps/sync_app.dart';
 import '../../core/config/links.dart';
+import '../../core/providers.dart';
 import '../../core/widgets/app_page.dart';
 import '../../core/widgets/section.dart';
 import '../ai/ai_connect_screen.dart';
 import '../ai/ai_shares.dart';
 import '../sync/backup_gate.dart';
+import 'add_app_screen.dart';
 import 'app_row.dart';
 import 'linked_app_screen.dart';
 
 /// Opens [app]'s connection page: setup first if needed, then its backup
 /// dashboard (see `BackupGate`).
-Future<void> openAppConnection(NavigatorState navigator, SyncApp app) {
-  return navigator.push(
-    MaterialPageRoute<void>(
-      settings: RouteSettings(name: routeNameOf(app)),
-      builder: (_) => BackupGate(app: app),
-    ),
-  );
-}
+Future<void> openAppConnection(NavigatorState navigator, SyncApp app) =>
+    navigator.push(appConnectionRoute(app));
+
+Route<void> appConnectionRoute(SyncApp app) => MaterialPageRoute<void>(
+  settings: RouteSettings(name: routeNameOf(app)),
+  builder: (_) => BackupGate(app: app),
+);
 
 Future<void> openXpencConnection(NavigatorState navigator) =>
     openAppConnection(navigator, SyncApp.xpenc);
@@ -54,7 +55,23 @@ class ConnectionsScreen extends ConsumerWidget {
         ),
         Section(
           title: 'Backup and sync',
-          children: [for (final app in AppCatalog.backedUp) AppRow(app: app)],
+          children: [
+            for (final app in ref.watch(syncAppsProvider))
+              AppRow(app: AppCatalog.of(app)),
+            ListTile(
+              leading: const SizedBox.square(
+                dimension: 44,
+                child: Icon(Icons.add),
+              ),
+              horizontalTitleGap: 14,
+              title: const Text('Add another app'),
+              subtitle: const Text('Any app that saves backup files'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(builder: (_) => const AddAppScreen()),
+              ),
+            ),
+          ],
         ),
         Section(
           title: 'Works through Connector',

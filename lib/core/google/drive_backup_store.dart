@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:intl/intl.dart';
@@ -203,6 +204,7 @@ class DriveBackupStore implements BackupStore {
       parentId: (await _store.getDriveAppFolderId(app))!,
       appProperties: appPropertiesOf(meta, gitBlobSha(bytes), app: app),
       bytes: bytes,
+      mimeType: app.mimeType,
     );
 
     // Did anyone else's backup land after the one this replaces?
@@ -230,10 +232,10 @@ class DriveBackupStore implements BackupStore {
   /// itself goes by tags and Drive's times.
   static String fileName(BackupMeta meta, {SyncApp app = SyncApp.xpenc}) =>
       '${app.name} ${DateFormat('yyyy-MM-dd HH.mm').format(meta.backupModifiedAt.toLocal())}'
-      ' — ${meta.deviceName}.json';
+      ' — ${meta.deviceName}${app.endingOf(meta.sourceFileName)}';
 
   /// Every key+value stays under Drive's 124-byte limit: device names are
-  /// capped at 40 characters, file names here at 60.
+  /// capped at 40 characters, file names here at 110 bytes.
   static Map<String, String> appPropertiesOf(
     BackupMeta meta,
     String sha, {
@@ -243,11 +245,24 @@ class DriveBackupStore implements BackupStore {
     'deviceId': meta.deviceId,
     'deviceName': meta.deviceName,
     'backupModified': meta.backupModifiedAt.toUtc().toIso8601String(),
-    'sourceFile': meta.sourceFileName.length > 60
-        ? meta.sourceFileName.substring(0, 60)
-        : meta.sourceFileName,
+    'sourceFile': _shorten(meta.sourceFileName, app.endingOf),
     'contentSha': sha,
   };
+
+  /// [name] cut to 110 bytes, not characters: an added app's can be in any
+  /// script. Its ending stays, as the pulled file needs it.
+  static String _shorten(String name, String Function(String) endingOf) {
+    bool fits(String s) => utf8.encode(s).length <= 110;
+    if (fits(name)) return name;
+    final ending = endingOf(name);
+    final start = name.runes.toList();
+    String cut;
+    do {
+      start.removeLast();
+      cut = '${String.fromCharCodes(start)}$ending';
+    } while (!fits(cut));
+    return cut;
+  }
 
   /// A file without readable tags is still a backup, just one without
   /// metadata — like an old-style GitHub commit.

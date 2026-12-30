@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/apps/sync_app.dart';
 import '../../core/backup/backup_destination.dart';
-import '../../core/config/app_config.dart';
 import '../../core/providers.dart';
 import '../../core/widgets/app_page.dart';
 
@@ -70,6 +70,10 @@ class _ChooseDestinationScreenState
   }
 
   Future<bool> _confirmSwitch(BackupDestination from, BackupDestination to) {
+    final stopping = [
+      for (final app in ref.read(syncAppsProvider))
+        if (!app.worksWith(to)) app.name,
+    ];
     return showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
@@ -78,7 +82,10 @@ class _ChooseDestinationScreenState
           'Backups from all your phones go to ${to.label} from now on. Your '
           '${from.label} backups stay where they are, but Connector stops '
           'reading them. Each phone connects to ${to.label} the next time '
-          'Connector opens on it.',
+          'Connector opens on it.'
+          '${stopping.isEmpty ? '' : '\n\n${stopping.join(', ')} '
+                    '${stopping.length == 1 ? 'stops' : 'stop'} backing up: '
+                    '${to.label} only keeps ${SyncApp.valuesInWords}.'}',
         ),
         actions: [
           TextButton(
@@ -97,6 +104,9 @@ class _ChooseDestinationScreenState
   @override
   Widget build(BuildContext context) {
     final current = ref.watch(backupDestinationProvider).value;
+    // Loaded by the time [_confirmSwitch] reads it.
+    ref.watch(syncAppsProvider);
+    final google = ref.watch(googleAvailableProvider);
     return AppPage(
       title: const Text('Back up to'),
       children: [
@@ -115,12 +125,10 @@ class _ChooseDestinationScreenState
         ]) ...[
           _DestinationCard(
             destination: d,
-            recommended: d == BackupDestination.googleDrive,
+            recommended: d == BackupDestination.googleDrive && google,
             current: d == current,
-            unavailable:
-                d == BackupDestination.googleDrive &&
-                    !AppConfig.googleConfigured
-                ? "Not available in this build yet"
+            unavailable: d == BackupDestination.googleDrive && !google
+                ? 'Not available in this version of Connector.'
                 : null,
             saving: _saving == d,
             onTap: _saving == null ? () => _pick(d) : null,

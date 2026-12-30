@@ -7,6 +7,7 @@ import 'package:conectr/features/ai/ai_connect_screen.dart';
 import 'package:conectr/features/ai/ai_shares.dart';
 import 'package:conectr/features/auth/email_login_screen.dart';
 import 'package:conectr/features/auth/login_screen.dart';
+import 'package:conectr/features/connections/add_app_screen.dart';
 import 'package:conectr/features/connections/connections_screen.dart';
 import 'package:conectr/features/connections/linked_app_screen.dart';
 import 'package:conectr/features/dashboard/dashboard_screen.dart';
@@ -19,6 +20,7 @@ import 'package:conectr/features/home/home_shell.dart';
 import 'package:conectr/features/profile/username_screen.dart';
 import 'package:conectr/features/settings/settings_screen.dart';
 import 'package:conectr/features/setup/folder_setup_screen.dart';
+import 'package:conectr/features/sync/backup_gate.dart';
 import 'package:conectr/features/sync/backup_screen.dart';
 import 'package:conectr/features/sync/connect_github_screen.dart';
 import 'package:flutter/material.dart';
@@ -44,13 +46,15 @@ void main() {
   const newWorld = World(
     destination: null,
     connected: false,
-    folders: {},
+    folders: [],
     installed: {},
   );
   const exoCloud = World(
     destination: BackupDestination.exoCloud,
     connected: false,
   );
+
+  const withoutGoogle = World(google: false, connected: false);
 
   const oldData = World(
     aiAges: {
@@ -61,7 +65,34 @@ void main() {
     },
   );
 
+  // As long as a name may be, in a script with tall letters.
+  const longName = 'घर का हिसाब और खर्च की डायरी';
+  final aegis = SyncApp.added('Aegis');
+  final long = SyncApp.added(longName);
+  final ownApps = World(
+    added: const ['Aegis', longName, 'Loop Habit Tracker'],
+    folders: [SyncApp.xpenc, aegis, long],
+    backups: {aegis: readyToImport()},
+  );
+  const ownAppsInExoCloud = World(
+    destination: BackupDestination.exoCloud,
+    added: ['Aegis', longName],
+  );
+
   final pages = <String, (Widget, World)>{
+    'Dashboard, own apps': (const DashboardScreen(), ownApps),
+    'Dashboard, own apps in ExoCloud': (
+      const DashboardScreen(),
+      ownAppsInExoCloud,
+    ),
+    'Connections, own apps': (const ConnectionsScreen(), ownApps),
+    'Settings, own apps': (const SettingsScreen(), ownApps),
+    'Own app, all well': (BackupScreen(app: long), ownApps),
+    'Own app, to import': (BackupScreen(app: aegis), ownApps),
+    'Own app, folder': (FolderSetupScreen(app: long), ownApps),
+    'Own app, ExoCloud': (BackupGate(app: long), ownAppsInExoCloud),
+    'Add an app': (const AddAppScreen(), ownApps),
+    'Add an app, ExoCloud': (const AddAppScreen(), ownAppsInExoCloud),
     'Dashboard': (const DashboardScreen(), busyWorld),
     'Dashboard, all well': (const DashboardScreen(), const World()),
     'Dashboard, nothing connected': (const DashboardScreen(), newWorld),
@@ -87,6 +118,12 @@ void main() {
     'AI apps, no apps': (const AiConnectScreen(), newWorld),
     'Back up to': (const ChooseDestinationScreen(), const World()),
     'Google Drive': (const ConnectDriveScreen(), newWorld),
+    'Google Drive, without Google': (const ConnectDriveScreen(), withoutGoogle),
+    'Back up to, without Google': (
+      const ChooseDestinationScreen(),
+      withoutGoogle,
+    ),
+    'Sign in, without Google': (const LoginScreen(), withoutGoogle),
     'GitHub': (const ConnectGithubScreen(), newWorld),
     'ExoCloud, new key': (const ExoCloudKeyScreen(), exoCloud),
     'ExoCloud, enter key': (
@@ -302,7 +339,11 @@ void _expectAllClear(WidgetTester tester, Phone phone) {
     for (final e in find.byType(kind).evaluate()) {
       final box = e.renderObject! as RenderBox;
       if (!box.attached || !box.hasSize) continue;
-      final rect = box.localToGlobal(Offset.zero) & box.size;
+      // Both corners: a title may have been made smaller to fit.
+      final rect = Rect.fromPoints(
+        box.localToGlobal(Offset.zero),
+        box.localToGlobal(box.size.bottomRight(Offset.zero)),
+      );
       expect(
         rect.bottom,
         lessThanOrEqualTo(screen.height - phone.bottomBar + 0.5),

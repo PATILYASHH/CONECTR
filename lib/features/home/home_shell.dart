@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../core/apps/sync_app.dart';
 import '../../core/providers.dart';
 import '../ai/ai_shares.dart';
 import '../connections/connections_screen.dart';
@@ -46,7 +45,7 @@ class _HomeShellState extends ConsumerState<HomeShell>
     ref.read(sharedSyncRunnerProvider)?.kick();
     // Coming back to the app counts as opening it (see checkOnOpen) — but
     // only once backup is set up (the Dashboard then keeps it alive).
-    for (final app in SyncApp.values) {
+    for (final app in ref.read(syncAppsProvider)) {
       if (ref.exists(backupControllerProvider(app))) {
         ref.read(backupControllerProvider(app).notifier).checkOnOpen();
       }

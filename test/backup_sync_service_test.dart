@@ -602,6 +602,95 @@ void main() {
       },
     );
   });
+
+  group('an app the user added', () {
+    final app = SyncApp.added('Aegis');
+    const key = 'EXOBACKUPS/AEGIS BACKUP/backup';
+    late BackupSyncService aegis;
+
+    setUp(() async {
+      await store.setBackupFolderUri('aegis-tree', app: app);
+      aegis = BackupSyncService(
+        backups: GithubBackupStore(github, store, app: app),
+        folder: folder,
+        store: store,
+        device: _FakeDevice('me'),
+        inbox: inboxFor(app),
+        app: app,
+      );
+    });
+
+    test('has its newest file uploaded, whatever kind it is', () async {
+      expect(await aegis.upload(), isA<NoLocalBackup>());
+      folder.write('export-1.json', ago(90), 'one');
+      folder.write('vault.aes', ago(30), 'two');
+      expect(await aegis.upload(), isA<Uploaded>());
+
+      final commit = github.history(key).single;
+      expect(utf8.decode(commit.bytes), 'two');
+      expect(BackupMeta.parse(commit.message)!.sourceFileName, 'vault.aes');
+      // XPENC's sync is none the wiser.
+      expect(github.commits, isEmpty);
+      expect((await service.state()).lastUploadAt, isNull);
+
+      expect(await aegis.upload(), isA<UploadNotNeeded>());
+    });
+
+    test('gets the other phone\'s backup into its folder, and waits for it '
+        'to be restored', () async {
+      folder.write('vault.aes', ago(90), 'mine');
+      github.pushFrom('pixel', ago(60), 'pixel', key: key, file: 'their.zip');
+
+      expect(await aegis.pull(), isA<Pulled>());
+      expect(folder.content('CONNECTOR Aegis.zip'), 'pixel');
+      // Android would add ".json" to a file said to be JSON.
+      expect(
+        folder.mimeOf('CONNECTOR Aegis.zip'),
+        'application/octet-stream',
+      );
+      // Newer than anything of this phone's, but not this phone's backup.
+      expect((await aegis.newestLocalBackup())?.name, 'vault.aes');
+      folder.write('vault-2.aes', ago(5), 'still without pixel');
+      expect(await aegis.upload(), isA<RemoteNotImported>());
+      expect(utf8.decode(github.history(key).last.bytes), 'pixel');
+
+      final pending = (await aegis.state()).pendingImport!;
+      await aegis.confirmImported(pending.versionId);
+      expect(await aegis.upload(manual: true), isA<UploadNotNeeded>());
+      folder.write(
+        'vault-3.aes',
+        DateTime.now().toUtc().add(const Duration(minutes: 1)),
+        'with pixel',
+      );
+      expect(await aegis.upload(), isA<Uploaded>());
+      expect(utf8.decode(github.history(key).last.bytes), 'with pixel');
+    });
+
+    test('is told when a backup is too big, before it is read', () async {
+      folder.write(
+        'photos.zip',
+        ago(5),
+        'x',
+        length: SyncApp.maxAddedBackupBytes + 1,
+      );
+      await expectLater(
+        aegis.upload(),
+        throwsA(
+          predicate(
+            (e) =>
+                e is SyncSetupException &&
+                e.message.contains('"photos.zip" is 26 MB') &&
+                e.message.contains('up to 25 MB'),
+          ),
+        ),
+      );
+      expect(folder.reads, 0);
+      expect(github.history(key), isEmpty);
+      // One that fits goes up as if nothing happened.
+      folder.write('small.zip', ago(1), 'ok');
+      expect(await aegis.upload(), isA<Uploaded>());
+    });
+  });
 }
 
 class _Commit {
@@ -638,12 +727,13 @@ class _FakeGithub implements GithubApi {
     DateTime modified,
     String content, {
     String key = xpencKey,
+    String file = '241026XPENCEBACKUP.json',
   }) {
     final meta = BackupMeta(
       deviceId: deviceId,
       deviceName: deviceId,
       backupModifiedAt: modified,
-      sourceFileName: '241026XPENCEBACKUP.json',
+      sourceFileName: file,
     );
     _commit(key, meta.toCommitMessage(), utf8.encode(content));
   }
@@ -780,6 +870,18 @@ class _FakeFolder implements BackupFolderService {
   void fitnsBackup(DateTime modified, String content) =>
       _files['241226FITNSBACKUP.json'] = (modified, utf8.encode(content));
 
+  /// Any app writing any file.
+  void write(String name, DateTime modified, String content, {int? length}) {
+    _files[name] = (modified, utf8.encode(content));
+    if (length != null) _lengths[name] = length;
+  }
+
+  final _lengths = <String, int>{};
+  final _mimes = <String, String>{};
+  var reads = 0;
+
+  String? mimeOf(String name) => _mimes[name];
+
   String? content(String name) {
     final file = _files[name];
     return file == null ? null : utf8.decode(file.$2);
@@ -795,32 +897,32 @@ class _FakeFolder implements BackupFolderService {
   Future<SafDocumentFile?> findLatestBackupFile(
     String treeUri, {
     SyncApp app = SyncApp.xpenc,
-  }) async {
-    final xpenc = _files.entries
-        .where((e) => app.localBackupName.hasMatch(e.key))
-        .toList();
-    if (xpenc.isEmpty) return null;
-    final e = xpenc.first;
-    return SafDocumentFile(
-      uri: e.key,
-      name: e.key,
-      isDir: false,
-      length: e.value.$2.length,
-      lastModified: e.value.$1.millisecondsSinceEpoch,
-    );
-  }
+  }) async => BackupFolderService.newestBackup([
+    for (final MapEntry(key: name, value: (modified, bytes)) in _files.entries)
+      SafDocumentFile(
+        uri: name,
+        name: name,
+        isDir: false,
+        length: _lengths[name] ?? bytes.length,
+        lastModified: modified.millisecondsSinceEpoch,
+      ),
+  ], app);
 
   @override
-  Future<Uint8List> readFile(String fileUri) async =>
-      Uint8List.fromList(_files[fileUri]!.$2);
+  Future<Uint8List> readFile(String fileUri) async {
+    reads++;
+    return Uint8List.fromList(_files[fileUri]!.$2);
+  }
 
   @override
   Future<void> writeRestoredBackup(
     String treeUri,
     String fileName,
-    Uint8List bytes,
-  ) async {
+    Uint8List bytes, {
+    String mimeType = 'application/json',
+  }) async {
     _files[fileName] = (DateTime.now().toUtc(), bytes);
+    _mimes[fileName] = mimeType;
   }
 }
 

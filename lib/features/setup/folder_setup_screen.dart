@@ -7,6 +7,8 @@ import '../../core/providers.dart';
 import '../../core/widgets/app_icon.dart';
 import '../../core/widgets/app_page.dart';
 import '../../core/widgets/open_xpenc_button.dart';
+import '../connections/remove_app.dart';
+import 'choose_folder.dart';
 
 class FolderSetupScreen extends ConsumerStatefulWidget {
   const FolderSetupScreen({super.key, this.app = SyncApp.xpenc});
@@ -27,15 +29,10 @@ class _FolderSetupScreenState extends ConsumerState<FolderSetupScreen> {
       _error = null;
     });
     try {
-      final folder = ref.read(backupFolderServiceProvider);
-      final uri = await folder.pickBackupFolder();
-      if (uri == null) return; // user cancelled
-      await ref
-          .read(secureStoreProvider)
-          .setBackupFolderUri(uri, app: widget.app);
-      ref.invalidate(backupFolderUriProvider(widget.app));
+      final error = await chooseBackupFolder(ref, widget.app);
+      if (mounted) setState(() => _error = error);
     } catch (e) {
-      setState(() => _error = '$e');
+      if (mounted) setState(() => _error = '$e');
     } finally {
       if (mounted) setState(() => _picking = false);
     }
@@ -44,7 +41,7 @@ class _FolderSetupScreenState extends ConsumerState<FolderSetupScreen> {
   @override
   Widget build(BuildContext context) {
     final app = widget.app;
-    final linked = AppCatalog.all.firstWhere((a) => a.syncApp == app);
+    final linked = AppCatalog.of(app);
     final installed = ref.watch(appInstalledProvider(app)).value ?? false;
     return StepPage(
       title: 'Connect ${app.name}',
@@ -66,6 +63,10 @@ class _FolderSetupScreenState extends ConsumerState<FolderSetupScreen> {
             icon: const Icon(Icons.open_in_new),
             label: Text('Open ${app.name}'),
           ),
+        ],
+        if (app.isAdded) ...[
+          const SizedBox(height: 8),
+          RemoveAppButton(app: app),
         ],
       ],
     );

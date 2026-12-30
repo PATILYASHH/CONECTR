@@ -82,8 +82,10 @@ class BackupSyncService {
   final SecureStore _store;
   final DeviceIdentity _device;
 
-  /// What XPENC reads to take a pulled backup in by itself. Null in tests
-  /// that don't care.
+  static const _megabyte = 1024 * 1024;
+
+  /// What XPENC reads to take a pulled backup in by itself. Null for an app
+  /// that reads nothing (`inboxFor`), and in tests that don't care.
   final XpencInbox? _inbox;
 
   /// Where this service's backups go.
@@ -189,6 +191,13 @@ class BackupSyncService {
       }
     }
 
+    if (app.isAdded && local.length > SyncApp.maxAddedBackupBytes) {
+      throw SyncSetupException(
+        '"${local.name}" is ${(local.length / _megabyte).ceil()} MB. '
+        'Connector can back up files of up to '
+        '${SyncApp.maxAddedBackupBytes ~/ _megabyte} MB.',
+      );
+    }
     final bytes = await _folder.readFile(local.uri);
     final checkedSha = remote == null
         ? null
@@ -289,7 +298,7 @@ class BackupSyncService {
     return ImportHandoff.confirmed;
   }
 
-  /// Saves the cloud's backup into the folder as [AppConfig.backupFileName]
+  /// Saves the cloud's backup into the folder as [SyncApp.pulledFileFor]
   /// if [shouldPull] says it's worth it — or always, with [force] (the
   /// "Pull latest" button). Never imports it: only XPENC can, by hand.
   Future<PullResult> pull({bool force = false}) =>
@@ -332,7 +341,12 @@ class BackupSyncService {
     final bytes = await _backups.download(remote);
     if (bytes == null) return NothingRemote();
     if (app.pullsIntoFolder) {
-      await _folder.writeRestoredBackup(folderUri, app.pulledFile, bytes);
+      await _folder.writeRestoredBackup(
+        folderUri,
+        app.pulledFileFor(remote.meta?.sourceFileName),
+        bytes,
+        mimeType: app.mimeType,
+      );
     }
     await _update((s) {
       s.lastCheckAt = now;

@@ -1,11 +1,11 @@
 # CONECTR Privacy Policy
 
-_Last updated: 24 December 2026_
+_Last updated: 30 December 2026_
 
 CONECTR (shown on phones as "Connector") is an Android app made by
 **ExoSynk Labs**. It is the optional online companion to the offline apps XPENC,
-PLANR, ExoMaps and FITNS: it backs up the backup file those apps write, syncs
-it between your phones, lets you share entries with friends, and lets AI apps
+PLANR, ExoMaps and FITNS, and to any other app you add to it: it backs up the
+backup file those apps write, syncs it between your phones, lets you share entries with friends, and lets AI apps
 you connect read what you choose to share. This policy explains what CONECTR
 handles, where it goes, and what it is never used for.
 
@@ -14,6 +14,8 @@ handles, where it goes, and what it is never used for.
 - CONECTR only handles what your offline apps hand it: the **backup file** they
   export, and a summary for AI apps if you turn that on. It never opens an
   app's own database.
+- For an app you add yourself, it handles the **newest file in the folder you
+  pick**, and nothing outside that folder.
 - Your backups go **where you choose**: your own Google Drive, your own GitHub
   account, or ExoCloud. ExoCloud backups are encrypted on your phone first, so
   ExoSynk Labs cannot read them.
@@ -54,6 +56,12 @@ To sign you in and connect you with friends, CONECTR uses
   your saved places, saved routes, location alarms, trips and map settings,
   encrypted on the phone. ExoMaps' My cloud data screen shows everything in
   them and can delete all of ExoMaps' backups at once.
+
+**Apps you add yourself.** CONECTR uploads the newest file in the folder you
+picked to your own Google Drive or GitHub account, into a folder with the
+app's name. It goes there exactly as the app wrote it, along with its name and time and the name and a random id of your phone. It
+doesn't look at what's in the file. These backups never go to ExoCloud, and the
+list of apps you added stays on your phone.
 
 ### What you share with AI apps
 Off until you turn it on, separately in each app (XPENC, PLANR, ExoMaps,

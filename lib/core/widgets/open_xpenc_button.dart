@@ -39,8 +39,10 @@ class OpenAppButton extends ConsumerWidget {
 
 Future<void> openApp(BuildContext context, LinkedApp app) async {
   final messenger = ScaffoldMessenger.of(context);
-  final opened = await AppLauncher.open(app.packageName)
-      .catchError((Object _) => false);
+  final package = app.packageName;
+  final opened =
+      package != null &&
+      await AppLauncher.open(package).catchError((Object _) => false);
   if (opened) return;
   messenger
     ..hideCurrentSnackBar()

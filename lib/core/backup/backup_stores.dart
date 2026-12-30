@@ -22,6 +22,7 @@ BackupStore backupStoreFor(
   SyncApp app = SyncApp.xpenc,
   GithubApi? github,
 }) => switch (destination) {
+  final d? when !app.worksWith(d) => UnsupportedBackupStore(d, app),
   BackupDestination.github => GithubBackupStore(
     github ?? GithubApi(),
     store,
@@ -55,8 +56,7 @@ Future<BackupDestination?> cachedDestination(SecureStore store) async {
 class UnchosenBackupStore implements BackupStore {
   const UnchosenBackupStore();
 
-  static Never _choose() =>
-      throw SyncSetupException('Choose where to back up first.');
+  Never _choose() => throw SyncSetupException('Choose where to back up first.');
 
   @override
   BackupDestination get destination => BackupDestination.github;
@@ -88,4 +88,20 @@ class UnchosenBackupStore implements BackupStore {
     BackupMeta meta, {
     required RemoteBackup? replacing,
   }) async => _choose();
+}
+
+/// The account backs up to a [destination] that doesn't take [app]: never
+/// "set up" either, and says what to do when asked.
+class UnsupportedBackupStore extends UnchosenBackupStore {
+  const UnsupportedBackupStore(this.destination, this.app);
+
+  @override
+  final BackupDestination destination;
+  final SyncApp app;
+
+  @override
+  Never _choose() => throw SyncSetupException(
+    "${destination.label} can't keep ${app.name}'s backups. Choose Google "
+    'Drive or GitHub in Settings → Backup storage.',
+  );
 }

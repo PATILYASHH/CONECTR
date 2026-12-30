@@ -34,13 +34,15 @@ Backup, sync across phones, and friends, so your apps never need the internet th
 | [ExoMaps](https://github.com/PATILYASHH/ExoMaps) | Offline maps | ✅ Supported · saved places, location alarms and (if you turn it on) trip stats for AI apps; same ExoSynk account and friends for encrypted location sharing |
 | [FITNS](https://github.com/Parthmagdum/FITNS) | Offline fitness: workouts, food, water, steps | ✅ Supported from 1.8 · backup & sync, food and workouts for AI apps, walks and rides from ExoMaps |
 | [ORBTR](https://github.com/PATILYASHH/ORBTR) (was NFCC) | NFC tag automations | ✅ Supported · tap a tag to log an expense in XPENC, or food or water in FITNS (you accept it in the app) |
+| **Any other app** | One that saves backup files to a folder | ✅ Supported from 1.10 · its newest backup file, to Google Drive or GitHub. You add it yourself |
 
 ## Highlights
 
 - ☁️ **Back up where you like.** Pick one per account:
-  - **Google Drive** — a visible `XPENC Backup` folder in *your* Drive. Easiest: sign in with Google and you're done.
+  - **Google Drive** — a visible `EXOBACKUPS` folder in *your* Drive. Easiest: sign in with Google and you're done.
   - **ExoCloud** — kept by ExoSynk Labs, **end-to-end encrypted** on your phone (only you hold the key). Free during beta.
-  - **GitHub** — a private `XPENC-BACKUP` repo in *your* account, with full history. For developers.
+  - **GitHub** — a private `EXOBACKUPS` repo in *your* account, with full history. For developers.
+- 📂 **Any app, not only ours.** Connections → **Add another app**: type its name and pick the folder it saves its backups to. CONECTR uploads the newest file there (up to 25 MB) and brings it back on your other phones, where you restore it in the app. Goes to Google Drive or GitHub, not ExoCloud.
 - 📱 **Sync across phones.** Pull the latest backup onto another phone, and XPENC takes it in by itself.
 - 🛡️ **Never overwrites newer data.** Uploads are fast-forward only: a phone never pushes over another phone's backup it hasn't taken in yet.
 - ⏱️ **Auto-sync** in the background, after every new backup or hourly.
@@ -84,6 +86,11 @@ Every release ships `SHA256SUMS.txt` to verify the download.
 4. Tap **Upload now** on your main phone. On your other phones, CONECTR pulls
    that backup and XPENC takes it in.
 
+**Another app:** turn on automatic backups in it, or export one, into a folder
+only that app uses. Then Connections → **Add another app**. On your other
+phones, add it under the same name. CONECTR leaves the backup in the folder
+there as `CONNECTOR <app name>`, for you to restore in the app.
+
 ## Privacy & security
 
 - With **Google Drive** or **GitHub**, backups live in your own account and no
@@ -93,10 +100,12 @@ Every release ships `SHA256SUMS.txt` to verify the download.
   phone first (AES-256-GCM) with a key that never leaves your phones. ExoSynk
   can't read them. Lose every phone *and* the recovery key, and they're gone.
 - Sign-in goes through Supabase Auth.
-- CONECTR only reads and writes XPENC's backup file. It never touches XPENC's
+- CONECTR only reads and writes backup files. It never touches an app's own
   database.
-- Drive and GitHub backups are plain JSON in your own account; encrypting
-  those too is [on the list](docs/ARCHITECTURE.md#not-built-yet).
+- Drive and GitHub backups are stored in your own account just as the app wrote
+  them, which for XPENC, PLANR and FITNS is plain JSON. Encrypting those too is
+  [on the list](docs/ARCHITECTURE.md#not-built-yet). If an app you add can
+  encrypt its backups, turn that on there.
 - Full details: [Privacy Policy](PRIVACY.md).
 - Found a vulnerability? Please follow [SECURITY.md](SECURITY.md) rather than
   opening a public issue.
@@ -180,6 +189,9 @@ To build it yourself, use **your own** project:
 Needs the Flutter **beta** channel (Flutter ≥ 3.44, Dart ≥ 3.13).
 `dart_define.local.json` is gitignored. The anon key is public by design and
 protected by Row Level Security. **Never** put a `service_role` key in the app.
+
+There's also a version with no Google Play Services in it, for F-Droid: see
+[`docs/fdroid`](docs/fdroid/README.md).
 
 ## Contributing
 

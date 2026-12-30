@@ -19,6 +19,7 @@ import '../../core/widgets/open_xpenc_button.dart';
 import '../../core/widgets/section.dart';
 import '../../core/widgets/sync_icon_button.dart';
 import '../connections/linked_app_screen.dart';
+import '../connections/remove_app.dart';
 import '../destinations/choose_destination_screen.dart';
 import '../home/home_tab.dart';
 import '../settings/auto_sync_labels.dart';
@@ -40,7 +41,7 @@ class BackupScreen extends ConsumerWidget {
     final busy = view.busy != null;
     final pending = view.sync.pendingImport;
 
-    final linked = AppCatalog.all.firstWhere((a) => a.syncApp == app);
+    final linked = AppCatalog.of(app);
 
     return AppPage(
       title: AppTitle(app: linked),
@@ -102,6 +103,7 @@ class BackupScreen extends ConsumerWidget {
             ref.read(homeTabProvider.notifier).select(HomeTab.settings);
           }),
         ),
+        if (app.isAdded) Section(children: [RemoveAppTile(app: app)]),
       ],
     );
   }
@@ -168,9 +170,10 @@ Future<void> _pull(BuildContext context, WidgetRef ref, SyncApp app) {
         .read(backupControllerProvider(app).notifier)
         .pullLatest();
     return switch (result) {
-      Pulled() =>
+      Pulled(:final remote) =>
         app.pullsIntoFolder
-            ? 'Saved to the folder as ${app.pulledFile}.'
+            ? 'Saved to the folder as '
+                  '${app.pulledFileFor(remote.meta?.sourceFileName)}.'
             : 'Ready for ${app.name}: open it and it takes it in.',
       NothingRemote() => 'Nothing in ${_dest(ref).label} yet.',
       PullNotNeeded() => 'Already up to date.',
@@ -215,7 +218,7 @@ Future<void> _reconnect(
         final email = await GoogleAuth.connectDrive();
         final store = ref.read(secureStoreProvider);
         await store.setDriveEmail(email);
-        for (final a in SyncApp.values) {
+        for (final a in ref.read(syncAppsProvider)) {
           await store.updateSyncState((s) => s.clearProblem(), app: a);
         }
         ref.invalidate(driveEmailProvider);
@@ -471,7 +474,8 @@ class _ImportCard extends StatelessWidget {
             const SizedBox(height: 8),
             Text(
               'Backup from ${backup.deviceName ?? 'another phone'} '
-              '(${formatWhen(backup.backupModifiedAt)}). ${_howToImport(app)}',
+              '(${formatWhen(backup.backupModifiedAt)}). '
+              '${app.importHintFor(backup.meta?.sourceFileName)}',
               style: theme.textTheme.bodyMedium?.copyWith(
                 color: scheme.onPrimary.withValues(alpha: 0.8),
               ),
@@ -510,20 +514,6 @@ class _ImportCard extends StatelessWidget {
     );
   }
 }
-
-String _howToImport(SyncApp app) => switch (app) {
-  SyncApp.xpenc =>
-    'Open XPENC and it takes it in by itself — or asks first, if this '
-        'phone has changes of its own. With an older XPENC: Settings → '
-        'Backup & Restore → Import from file (${app.pulledFile}), then tap '
-        '"I\'ve imported it".',
-  SyncApp.planr =>
-    'Open PLANR and it takes it in by itself — or asks first, if this '
-        'phone has changes of its own.',
-  SyncApp.fitns =>
-    'Open FITNS: it waits on Today, and restoring it replaces everything in '
-        'FITNS on this phone.',
-};
 
 class _FactTile extends StatelessWidget {
   const _FactTile({

@@ -30,7 +30,8 @@ class AppRow extends ConsumerWidget {
     var canConnect = false;
     if (syncApp != null) {
       final status = ref.watch(appStatusProvider(syncApp));
-      final missing = installed == false && !status.connected;
+      final missing =
+          installed == false && !status.connected && !syncApp.isAdded;
       tone = status.tone;
       line = missing ? 'Not on this phone' : status.line;
       canConnect = !status.connected && !missing;

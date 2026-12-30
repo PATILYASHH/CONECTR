@@ -110,7 +110,7 @@ class StepPage extends StatelessWidget {
           : AppBar(
               toolbarHeight: 64,
               titleSpacing: Navigator.canPop(context) ? 0 : null,
-              title: Text(title!),
+              title: BarTitle(title!),
               actions: actions,
             ),
       body: SafeArea(
@@ -159,6 +159,21 @@ class StepPage extends StatelessWidget {
       ),
     );
   }
+}
+
+/// A title that shrinks when it's too long for its bar: the name of an app
+/// the user added can be.
+class BarTitle extends StatelessWidget {
+  const BarTitle(this.text, {super.key});
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => FittedBox(
+    fit: BoxFit.scaleDown,
+    alignment: AlignmentDirectional.centerStart,
+    child: Text(text),
+  );
 }
 
 /// Muted words under a page's title, saying what the page is for.

@@ -77,6 +77,7 @@ class SecureStore {
   static const _driveEmailKey = 'google_drive_email';
   static const _driveFolderIdKey = 'google_drive_folder_id';
   static const _driveRootFolderIdKey = 'google_drive_exobackups_id';
+  static const _addedAppsKey = 'added_apps';
 
   /// XPENC keeps the keys it had before other apps synced, so nothing a
   /// phone already stored is lost; every other app gets its own.
@@ -87,6 +88,64 @@ class SecureStore {
       : '${app.id}_backup_folder_uri';
   static String _driveAppFolderKeyFor(SyncApp app) =>
       'google_drive_folder_${app.id}';
+
+  /// The apps the user added themselves, on this phone.
+  Future<List<SyncApp>> getAddedApps() async {
+    final raw = await _read(_addedAppsKey);
+    if (raw == null) return const [];
+    final Object? json;
+    try {
+      json = jsonDecode(raw);
+    } on FormatException {
+      return const [];
+    }
+    final apps = <SyncApp>[];
+    for (final entry in json is List ? json : const []) {
+      final name = entry is Map ? entry['name'] : null;
+      if (name is String && SyncApp.nameError(name, apps) == null) {
+        apps.add(SyncApp.added(name));
+      }
+    }
+    return apps;
+  }
+
+  /// Every app that may be set up on this phone: Connector's own, then the
+  /// user's.
+  Future<List<SyncApp>> getApps() async => [
+    ...SyncApp.values,
+    ...await getAddedApps(),
+  ];
+
+  Future<void> addApp(SyncApp app) async {
+    final apps = await getAddedApps();
+    if (apps.contains(app)) return;
+    await _writeAddedApps([...apps, app]);
+  }
+
+  /// Forgets [app], its folder and where its sync stood. Its backups in the
+  /// cloud stay: added again by the same name, it finds them.
+  Future<void> removeApp(SyncApp app) async {
+    // The folder first: without it nothing syncs the app any more, whatever
+    // happens to the rest.
+    for (final key in [
+      _folderUriKeyFor(app),
+      _syncStateKeyFor(app),
+      _driveAppFolderKeyFor(app),
+    ]) {
+      await _delete(key);
+    }
+    await _writeAddedApps([
+      for (final a in await getAddedApps())
+        if (a != app) a,
+    ]);
+  }
+
+  Future<void> _writeAddedApps(List<SyncApp> apps) => _write(
+    _addedAppsKey,
+    jsonEncode([
+      for (final app in apps) {'name': app.name},
+    ]),
+  );
 
   /// The account's backup destination, mirrored from `account_settings` so
   /// the background job — which has no Supabase client — knows where to
@@ -146,7 +205,7 @@ class SecureStore {
       _driveEmailKey,
       _driveFolderIdKey,
       _driveRootFolderIdKey,
-      for (final app in SyncApp.values) ...[
+      for (final app in await getApps()) ...[
         _syncStateKeyFor(app),
         _driveAppFolderKeyFor(app),
       ],

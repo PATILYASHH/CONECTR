@@ -90,7 +90,7 @@ class AppTitle extends StatelessWidget {
     children: [
       AppIcon(app: app, size: 32),
       const SizedBox(width: 12),
-      Flexible(child: Text(app.name, overflow: TextOverflow.ellipsis)),
+      Flexible(child: BarTitle(app.name)),
     ],
   );
 }

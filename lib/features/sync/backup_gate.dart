@@ -5,6 +5,7 @@ import '../../core/apps/sync_app.dart';
 import '../../core/backup/backup_destination.dart';
 import '../../core/providers.dart';
 import '../../core/widgets/status_screens.dart';
+import '../connections/drive_or_github_screen.dart';
 import '../destinations/choose_destination_screen.dart';
 import '../destinations/connect_drive_screen.dart';
 import '../destinations/exocloud_key_screen.dart';
@@ -33,6 +34,7 @@ class BackupGate extends ConsumerWidget {
       ),
       data: (d) {
         if (d == null) return const ChooseDestinationScreen();
+        if (!app.worksWith(d)) return DriveOrGithubScreen(app: app);
         final connected = ref.watch(backupConnectedProvider);
         return connected.when(
           loading: () => const LoadingScreen(),

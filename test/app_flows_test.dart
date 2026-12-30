@@ -54,7 +54,7 @@ void main() {
 
   test('every app has its icon', () {
     for (final app in AppCatalog.all) {
-      expect(File(app.icon).existsSync(), isTrue, reason: app.icon);
+      expect(File(app.icon!).existsSync(), isTrue, reason: app.icon);
     }
   });
 }

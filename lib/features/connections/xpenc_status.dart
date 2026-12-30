@@ -71,6 +71,14 @@ final appStatusProvider = Provider.family<XpencStatus, SyncApp>((ref, app) {
       detail: 'Choose where to back up ${app.name}',
     );
   }
+  if (!app.worksWith(where)) {
+    return XpencStatus(
+      tone: StatusTone.off,
+      icon: Icons.cloud_off_outlined,
+      title: "${where.label} can't keep it",
+      detail: 'Choose Google Drive or GitHub to back up ${app.name}',
+    );
+  }
   if (connected.value != true) {
     return XpencStatus(
       tone: StatusTone.off,

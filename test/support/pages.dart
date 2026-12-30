@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:conectr/core/apps/app_catalog.dart';
@@ -22,6 +23,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:supabase_flutter/supabase_flutter.dart' show AuthState;
@@ -135,6 +137,7 @@ BackupView paused() {
 class World {
   const World({
     this.destination = BackupDestination.googleDrive,
+    this.google = true,
     this.connected = true,
     this.installed = const {'xpenc', 'planr', 'fitns', 'exomaps', 'orbtr'},
     this.flows = const AppFlows(
@@ -142,7 +145,8 @@ class World {
       placesToPlanr: true,
       logsToXpenc: true,
     ),
-    this.folders = const {SyncApp.xpenc, SyncApp.planr},
+    this.folders = const [SyncApp.xpenc, SyncApp.planr],
+    this.added = const [],
     this.backups = const {},
     this.friends = const [],
     this.requests = const [],
@@ -155,12 +159,18 @@ class World {
   });
 
   final BackupDestination? destination;
+
+  /// False for F-Droid's build.
+  final bool google;
   final bool connected;
 
   /// `LinkedApp.id`s.
   final Set<String> installed;
   final AppFlows flows;
-  final Set<SyncApp> folders;
+  final List<SyncApp> folders;
+
+  /// Apps the user added, by name.
+  final List<String> added;
   final Map<SyncApp, BackupView> backups;
   final List<FriendLink> friends;
   final List<FriendLink> requests;
@@ -174,6 +184,7 @@ class World {
     currentUserIdProvider.overrideWithValue(me.id),
     myProfileProvider.overrideWith((ref) async => me),
     backupDestinationProvider.overrideWith(() => _Destination(destination)),
+    googleAvailableProvider.overrideWithValue(google),
     backupConnectedProvider.overrideWith((ref) async => connected),
     driveEmailProvider.overrideWith((ref) async => 'asha@example.com'),
     githubLoginProvider.overrideWith((ref) async => 'asha'),
@@ -186,14 +197,16 @@ class World {
       (ref) async => installed.contains('xpenc'),
     ),
     packageInstalledProvider.overrideWith(
-      (ref, package) async => installed.contains(
-        AppCatalog.all.firstWhere((a) => a.packageName == package).id,
-      ),
+      (ref, package) async =>
+          package != null &&
+          installed.contains(
+            AppCatalog.all.firstWhere((a) => a.packageName == package).id,
+          ),
     ),
     appFlowsProvider.overrideWith((ref) async => flows),
     backupFolderUriProvider.overrideWith(
       (ref, app) async => folders.contains(app)
-          ? 'content://tree/primary%3ADownload%2FBACKUP%20${app.name}'
+          ? 'content://tree/primary%3ADownload%2FBACKUP%20${Uri.encodeComponent(app.name)}'
           : null,
     ),
     autoSyncSettingsProvider.overrideWith(_Settings.new),
@@ -286,7 +299,13 @@ Future<void> showPage(
   World world = const World(),
   Brightness brightness = Brightness.light,
   bool pushed = false,
+  List<Override> overrides = const [],
 }) async {
+  FlutterSecureStorage.setMockInitialValues({
+    'added_apps': jsonEncode([
+      for (final name in world.added) {'name': name},
+    ]),
+  });
   PackageInfo.setMockInitialValues(
     appName: 'Connector',
     packageName: 'com.yash.xpenc.conectr',
@@ -307,7 +326,7 @@ Future<void> showPage(
   await tester.pumpWidget(
     ProviderScope(
       key: UniqueKey(),
-      overrides: world.overrides,
+      overrides: [...world.overrides, ...overrides],
       child: MaterialApp(
         debugShowCheckedModeBanner: false,
         theme: AppTheme.light,

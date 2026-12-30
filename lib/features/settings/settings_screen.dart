@@ -19,6 +19,7 @@ import '../../core/widgets/user_avatar.dart';
 import '../ai/ai_connect_screen.dart';
 import '../destinations/choose_destination_screen.dart';
 import '../destinations/exocloud_key_screen.dart';
+import '../setup/choose_folder.dart';
 import 'auto_sync_labels.dart';
 
 final _versionProvider = FutureProvider<String>((ref) async {
@@ -38,7 +39,7 @@ class SettingsScreen extends ConsumerWidget {
     final login = ref.watch(githubLoginProvider).value;
     final driveEmail = ref.watch(driveEmailProvider).value;
     final folders = {
-      for (final app in SyncApp.values)
+      for (final app in ref.watch(syncAppsProvider))
         app: ref.watch(backupFolderUriProvider(app)).value,
     };
     final settings =
@@ -158,7 +159,7 @@ class SettingsScreen extends ConsumerWidget {
                   title: Text('${app.name} backup folder'),
                   subtitle: Text(_folderLabel(uri)),
                   trailing: const Icon(Icons.chevron_right),
-                  onTap: () => _changeFolder(ref, app),
+                  onTap: () => _changeFolder(context, ref, app),
                 ),
           ],
         ),
@@ -359,15 +360,17 @@ Future<void> _rename(
   ref.invalidate(deviceNameProvider);
 }
 
-Future<void> _changeFolder(WidgetRef ref, SyncApp app) async {
-  final uri = await ref.read(backupFolderServiceProvider).pickBackupFolder();
-  if (uri == null) return;
-  final store = ref.read(secureStoreProvider);
-  await store.setBackupFolderUri(uri, app: app);
-  // A lost-folder problem is what choosing it again fixes; anything else
-  // will simply be recorded again on the next run.
-  await store.updateSyncState((s) => s.clearProblem(), app: app);
-  ref.invalidate(backupFolderUriProvider(app));
+Future<void> _changeFolder(
+  BuildContext context,
+  WidgetRef ref,
+  SyncApp app,
+) async {
+  final messenger = ScaffoldMessenger.of(context);
+  final error = await chooseBackupFolder(ref, app);
+  if (error == null) return;
+  messenger
+    ..hideCurrentSnackBar()
+    ..showSnackBar(SnackBar(content: Text(error)));
 }
 
 Future<void> _signOut(BuildContext context, WidgetRef ref) async {
@@ -376,8 +379,8 @@ Future<void> _signOut(BuildContext context, WidgetRef ref) async {
     builder: (context) => AlertDialog(
       title: const Text('Sign out?'),
       content: const Text(
-        'Stops auto-sync on this phone and forgets its backup connection and '
-        'folder. Your account, username and backups stay where they are. '
+        'Stops auto-sync on this phone and forgets its backup connection, '
+        'folders and the apps you added. Your account, username and backups stay where they are. '
         'With ExoCloud, have your recovery key ready to sign back in.',
       ),
       actions: [

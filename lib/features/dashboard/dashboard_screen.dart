@@ -26,8 +26,8 @@ class DashboardScreen extends ConsumerWidget {
     // All of them, shown or not: watching an app's status is what runs its
     // check on open (see [appStatusProvider]).
     final apps = <AppAndStatus>[
-      for (final app in AppCatalog.backedUp)
-        (app: app, status: ref.watch(appStatusProvider(app.syncApp!))),
+      for (final app in ref.watch(syncAppsProvider))
+        (app: AppCatalog.of(app), status: ref.watch(appStatusProvider(app))),
     ];
     final connected = {
       for (final a in apps)
@@ -45,6 +45,10 @@ class DashboardScreen extends ConsumerWidget {
           ref.watch(packageInstalledProvider(app.packageName)).value ?? false;
       (installed || connected.contains(app.id) ? mine : others).add(app);
     }
+    mine.addAll([
+      for (final a in apps)
+        if (a.app.syncApp!.isAdded) a.app,
+    ]);
 
     void goTo(HomeTab tab) => ref.read(homeTabProvider.notifier).select(tab);
 

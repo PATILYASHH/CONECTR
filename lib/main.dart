@@ -39,7 +39,7 @@ Future<void> main() async {
   SessionTokens.host();
   await AppNotifications.initForApp(
     openXpenc: () => XpencLauncher.open().ignore(),
-    openPlanr: () => AppLauncher.open(SyncApp.planr.packageName).ignore(),
+    openPlanr: () => AppLauncher.open(SyncApp.planr.packageName!).ignore(),
   );
 
   final themeMode = await loadThemeMode();

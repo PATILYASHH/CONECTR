@@ -10,6 +10,8 @@ import 'package:conectr/core/google/drive_backup_store.dart';
 import 'package:conectr/core/storage/secure_store.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 
 void main() {
   late _FakeDrive drive;
@@ -158,6 +160,84 @@ void main() {
     expect((await planr.latest())!.versionId, up.versionId);
   });
 
+  group('an app the user added', () {
+    final aegis = SyncApp.added('Aegis');
+    BackupMeta of(String file) => BackupMeta(
+      deviceId: 'me',
+      deviceName: 'Pixel 9',
+      backupModifiedAt: DateTime(2026, 11, 27, 9),
+      sourceFileName: file,
+    );
+
+    test('keeps its kind of file in Drive', () async {
+      final added = DriveBackupStore(
+        drive,
+        store,
+        app: aegis,
+        token: (email) async => 'token',
+        forgetToken: (_) async {},
+      );
+      final up = await added.upload([1], of('vault.aes'), replacing: null);
+      expect(drive.names[up.versionId], 'Aegis 2026-11-27 09.00 — Pixel 9.aes');
+      expect(drive.mimes[up.versionId], 'application/octet-stream');
+      expect((await added.latest())!.meta!.sourceFileName, 'vault.aes');
+
+      final own = await backups.upload([2], meta('me'), replacing: null);
+      expect(drive.names[own.versionId], endsWith('.json'));
+      expect(drive.mimes[own.versionId], 'application/json');
+    });
+
+    test('with a long file name stays within what Drive allows, ending '
+        'included', () {
+      for (final name in ['${'x' * 200}.aes', '${'पैसे ' * 40}.aes']) {
+        final sent = DriveBackupStore.appPropertiesOf(
+          of(name),
+          'sha',
+          app: aegis,
+        );
+        for (final MapEntry(:key, :value) in sent.entries) {
+          expect(
+            utf8.encode(key).length + utf8.encode(value).length,
+            lessThanOrEqualTo(124),
+            reason: key,
+          );
+        }
+        expect(sent['sourceFile'], endsWith('.aes'));
+        expect(name, startsWith(sent['sourceFile']!.replaceAll('.aes', '')));
+      }
+    });
+  });
+
+  test('the kind of file is what Drive is told', () async {
+    final types = <String?>[];
+    final api = DriveApi(
+      client: MockClient((request) async {
+        types.add(
+          request.headers['x-upload-content-type'] ??
+              request.headers['content-type'],
+        );
+        if (request.method == 'POST') {
+          types.add((jsonDecode(request.body) as Map)['mimeType'] as String);
+          return http.Response(
+            '',
+            200,
+            headers: {'location': 'https://upload.example/session'},
+          );
+        }
+        return http.Response('{"id":"f1"}', 200);
+      }),
+    );
+    await api.upload(
+      'token',
+      name: 'Aegis.aes',
+      parentId: 'folder',
+      appProperties: const {},
+      bytes: [1, 2],
+      mimeType: 'application/octet-stream',
+    );
+    expect(types, List.filled(3, 'application/octet-stream'));
+  });
+
   test('without Drive access it asks to reconnect', () async {
     await store.setDriveEmail('someone@else.com');
     await expectLater(
@@ -175,6 +255,8 @@ class _FakeDrive implements DriveApi {
   final backups = <DriveFile>[];
   final _content = <String, List<int>>{};
   final _parents = <String, String>{};
+  final names = <String, String>{};
+  final mimes = <String, String>{};
   var _clock = DateTime.utc(2026, 11, 27);
   var _ids = 0;
   void Function()? afterUpload;
@@ -267,8 +349,11 @@ class _FakeDrive implements DriveApi {
     required String parentId,
     required Map<String, String> appProperties,
     required List<int> bytes,
+    String mimeType = 'application/json',
   }) async {
     final file = _file(appProperties);
+    names[file.id] = name;
+    mimes[file.id] = mimeType;
     backups.add(file);
     _content[file.id] = bytes;
     _parents[file.id] = parentId;

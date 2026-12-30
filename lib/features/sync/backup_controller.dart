@@ -192,7 +192,10 @@ class BackupController extends Notifier<BackupView> {
   /// offer it; each reports back through its provider (`XpencProvider`,
   /// `PlanrProvider`, `FitnsProvider`), and the card goes once the next sync
   /// applies that report (or the user taps "I've imported it").
-  Future<void> openApp() => AppLauncher.open(app.packageName);
+  Future<void> openApp() async {
+    final package = app.packageName;
+    if (package != null) await AppLauncher.open(package);
+  }
 
   /// The "I've imported it" button, for the backup the card showed.
   Future<void> confirmImported(RemoteBackup backup) async {

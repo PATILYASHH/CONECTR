@@ -187,6 +187,46 @@ NFC tag ─tap─▶ NFCC ──call("propose")──▶ NfccProvider (CONECTR)
 - Only `com.nfccontrol.nfcc_mobile` may call it; its certificate is pinned
   on first use, since NFCC's builds are signed by whoever builds them.
 
+## Apps the user adds
+
+Any app that saves backup files to a folder can be backed up (Connections →
+**Add another app**). Connector knows only the name the user typed and the
+folder they picked; there's no provider, no handover and no check of who wrote
+a file. `SyncApp.added` (`lib/core/apps/sync_app.dart`) makes one, and it then
+follows the same [sync rules](#sync-rules) as XPENC.
+
+- **The name is the identity.** It's all two phones have in common, so its id
+  and its cloud folder (`EXOBACKUPS/<NAME> BACKUP`) come from it, whatever its
+  capitals. On another phone the app is added again under the same name.
+- **Which file.** The newest in the folder, whatever it's called, except
+  hidden ones, empty ones, ones still being written (`.tmp`, `.part`, …) and
+  the one Connector leaves there itself. That's why two apps can't share a
+  folder.
+- **At most 25 MB** (`SyncApp.maxAddedBackupBytes`). The whole file is held in
+  memory, in a background job Android ends when it uses too much. A larger
+  one is refused before it's read.
+- **Coming back.** A pulled backup is saved in the same folder as
+  `CONNECTOR <name>` with the ending the file had on the other phone. The user
+  restores it in the app and taps **I've imported it**; until then this phone
+  uploads nothing, as with an older XPENC.
+- **Not in ExoCloud**, which is kept by ExoSynk Labs for its own apps. With
+  ExoCloud chosen, the app's page says to switch to Google Drive or GitHub.
+- On GitHub the file is always called `backup`, with no ending, because the
+  history goes by path and the kind of file may change. Its real name is in
+  the commit's `Connector-*` lines. Drive keeps the newest 30.
+- **Removing it** forgets the app on that phone. Its backups stay where they
+  are.
+
+## Without Google Play Services
+
+Google sign-in and Drive need Google Play Services, which F-Droid doesn't
+allow. `tool/fdroid/prepare.sh` takes `google_sign_in` out of a checkout and
+puts a stand-in in place of `google_auth.dart`. The app hides what then can't
+work (`googleAvailableProvider`), the same as in a build with no
+`GOOGLE_WEB_CLIENT_ID`. An account that already backs up to Drive is told to
+switch, or to install the version from GitHub. More in
+[`docs/fdroid`](fdroid/README.md).
+
 ## Auth
 
 - Sign-in is "Sign in with GitHub", handled entirely by **Supabase Auth**.
@@ -250,8 +290,8 @@ Design docs: [`docs/superpowers/specs/`](superpowers/specs).
 ## Not built yet
 
 - **Encryption for Drive and GitHub.** ExoCloud backups are encrypted on the
-  phone; Drive and GitHub ones are still plain JSON in the user's own
-  account. The same ExoCloud key could cover them — or XPENC's master
+  phone; Drive and GitHub ones are still kept as the app wrote them, in the
+  user's own account. The same ExoCloud key could cover them — or XPENC's master
   recovery phrase, rather than a second secret for the user to manage.
 - **Starting ExoCloud over without the recovery key.** Losing every phone
   and the recovery key leaves the old backups unreadable, and there's no
@@ -262,6 +302,8 @@ Design docs: [`docs/superpowers/specs/`](superpowers/specs).
 - **Telling a closed phone about a destination switch.** Each phone follows
   a switch the next time Connector opens on it; until then its background
   job keeps using the old destination.
+- **Whole folders.** Of an app the user adds, only the newest file goes up. An
+  app that spreads one backup over several files can't be backed up.
 - **Merging.** Two phones with *different* new data can't be combined; one
   side has to win.
 - **Instant pull and push notifications.** A new backup or friend request is

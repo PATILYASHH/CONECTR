@@ -4,7 +4,6 @@ import 'package:workmanager/workmanager.dart';
 
 import '../ai/ai_files.dart';
 import '../ai/ai_sync.dart';
-import '../apps/sync_app.dart';
 import '../backup/auto_sync_settings.dart';
 import '../backup/backup_folder_service.dart';
 import '../backup/backup_stores.dart';
@@ -56,7 +55,7 @@ void autoSyncDispatcher() {
     final destination = await cachedDestination(store);
     // One app after another, each under the sync lock; an app that isn't
     // set up on this phone returns straight away.
-    for (final app in SyncApp.values) {
+    for (final app in await store.getApps()) {
       await AutoSyncRunner(
         BackupSyncService(
           backups: backupStoreFor(destination, store, app: app),

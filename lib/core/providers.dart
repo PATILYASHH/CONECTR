@@ -9,6 +9,8 @@ import 'backup/backup_destination.dart';
 import 'backup/backup_folder_service.dart';
 import 'backup/backup_stores.dart';
 import 'backup/backup_sync_service.dart';
+import 'backup/sync_lock.dart';
+import 'config/app_config.dart';
 import 'device/device_identity.dart';
 import 'friends/friends_repository.dart';
 import 'github/github_api.dart';
@@ -25,6 +27,12 @@ final secureStoreProvider = Provider<SecureStore>((ref) => SecureStore());
 final authServiceProvider = Provider<AuthService>((ref) {
   return AuthService(ref.watch(secureStoreProvider));
 });
+
+/// Whether this build can sign in with Google and back up to Drive. Both need
+/// Google Play Services, which F-Droid's build leaves out (`docs/fdroid`).
+final googleAvailableProvider = Provider<bool>(
+  (ref) => AppConfig.googleConfigured,
+);
 
 final githubApiProvider = Provider<GithubApi>((ref) => GithubApi());
 
@@ -86,11 +94,13 @@ final githubLoginProvider = FutureProvider<String?>((ref) {
 });
 
 /// Whether an app, by its package name, is on this phone. Re-checked when
-/// the app comes back to the foreground (see `HomeShell`).
-final packageInstalledProvider = FutureProvider.family<bool, String>((
+/// the app comes back to the foreground (see `HomeShell`). False for one the
+/// user added, whose package name Connector doesn't know.
+final packageInstalledProvider = FutureProvider.family<bool, String?>((
   ref,
   packageName,
 ) {
+  if (packageName == null) return false;
   return AppLauncher.isInstalled(packageName).catchError((Object _) => false);
 });
 
@@ -98,6 +108,43 @@ final packageInstalledProvider = FutureProvider.family<bool, String>((
 final appInstalledProvider = FutureProvider.family<bool, SyncApp>((ref, app) {
   return ref.watch(packageInstalledProvider(app.packageName).future);
 });
+
+/// The apps the user added on this phone, besides Connector's own.
+class AddedAppsNotifier extends AsyncNotifier<List<SyncApp>> {
+  @override
+  Future<List<SyncApp>> build() {
+    ref.watch(currentUserIdProvider);
+    return ref.read(secureStoreProvider).getAddedApps();
+  }
+
+  Future<void> add(SyncApp app) async {
+    final store = ref.read(secureStoreProvider);
+    await store.addApp(app);
+    state = AsyncData(await store.getAddedApps());
+  }
+
+  /// Under the sync lock, so a background run half-way through [app] can't
+  /// write back what this deletes.
+  Future<void> remove(SyncApp app) async {
+    final store = ref.read(secureStoreProvider);
+    await SyncLock.run(
+      () => store.removeApp(app),
+      wait: const Duration(minutes: 1),
+    );
+    state = AsyncData(await store.getAddedApps());
+    ref.invalidate(backupFolderUriProvider(app));
+  }
+}
+
+final addedAppsProvider =
+    AsyncNotifierProvider<AddedAppsNotifier, List<SyncApp>>(
+      AddedAppsNotifier.new,
+    );
+
+/// Every app Connector can back up here: its own, then the user's.
+final syncAppsProvider = Provider<List<SyncApp>>(
+  (ref) => [...SyncApp.values, ...?ref.watch(addedAppsProvider).value],
+);
 
 /// What ExoMaps and ORBTR pass on through Connector. Re-read when the app
 /// comes back to the foreground: that's where a switch was just flipped.
@@ -281,7 +328,8 @@ final autoSyncScheduleProvider = FutureProvider<void>((ref) async {
   final settings = await ref.watch(autoSyncSettingsProvider.future);
   final connected = await ref.watch(backupConnectedProvider.future);
   var anyFolder = false;
-  for (final app in SyncApp.values) {
+  final added = await ref.watch(addedAppsProvider.future);
+  for (final app in [...SyncApp.values, ...added]) {
     if (await ref.watch(backupFolderUriProvider(app).future) != null) {
       anyFolder = true;
     }

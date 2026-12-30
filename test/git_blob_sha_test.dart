@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:conectr/core/backup/git_blob_sha.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -14,6 +15,14 @@ void main() {
     expect(
       gitBlobSha(utf8.encode('hello\n')),
       'ce013625030ba8dba906f756967f9e9ca394464a',
+    );
+  });
+
+  test('matches git for a file read in many pieces', () {
+    // `head -c 300000 /dev/zero | git hash-object --stdin`
+    expect(
+      gitBlobSha(Uint8List(300000)),
+      'a09daeaac30b2c55a5bbcaba4bce79410b4cbfd4',
     );
   });
 }

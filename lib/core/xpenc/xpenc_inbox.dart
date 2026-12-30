@@ -139,5 +139,8 @@ class FileXpencInbox implements XpencInbox {
 /// (`XpencProvider`, `PlanrProvider`). The app takes the waiting backup in
 /// by itself when nothing of its own would be lost, asks otherwise, and
 /// reports the import back the same way.
-XpencInbox inboxFor(SyncApp app, {Future<Directory> Function()? root}) =>
-    FileXpencInbox(root, app.id);
+///
+/// Null for an app the user added: it knows nothing of Connector, so a copy
+/// of its backup would only lie there.
+XpencInbox? inboxFor(SyncApp app, {Future<Directory> Function()? root}) =>
+    app.isAdded ? null : FileXpencInbox(root, app.id);

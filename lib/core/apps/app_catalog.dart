@@ -15,7 +15,9 @@ class LinkedApp {
   final String id;
   final String name;
   final String tagline;
-  final String packageName;
+
+  /// Null for an app the user added: Connector knows only its name.
+  final String? packageName;
 
   /// What Connector backs up for it. Null for an app that only passes
   /// things to the others through Connector (see `AppFlows`).
@@ -24,8 +26,8 @@ class LinkedApp {
   /// Where to get it; null while it isn't released.
   final String? download;
 
-  /// Its own launcher icon.
-  String get icon => 'assets/apps/$id.png';
+  /// Its own launcher icon; null for an app the user added.
+  String? get icon => syncApp?.isAdded ?? false ? null : 'assets/apps/$id.png';
 }
 
 /// Every app that has Connector's side built in. An app belongs here once
@@ -77,11 +79,16 @@ class AppCatalog {
 
   static final all = [xpenc, planr, fitns, exomaps, orbtr];
 
-  /// Connector backs these up and syncs them.
-  static final backedUp = [
-    for (final a in all)
-      if (a.syncApp != null) a,
-  ];
+  /// [app] as it's listed: one of [all], or the user's own.
+  static LinkedApp of(SyncApp app) => app.isAdded
+      ? LinkedApp(
+          id: app.id,
+          name: app.name,
+          tagline: 'Added by you',
+          packageName: null,
+          syncApp: app,
+        )
+      : all.firstWhere((a) => a.syncApp == app);
 
   /// These pass things to the other apps through Connector.
   static final passingOn = [

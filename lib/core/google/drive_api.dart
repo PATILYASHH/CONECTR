@@ -146,6 +146,7 @@ class DriveApi {
     required String parentId,
     required Map<String, String> appProperties,
     required List<int> bytes,
+    String mimeType = 'application/json',
   }) async {
     final start = await _client.post(
       Uri.parse(_upload).replace(
@@ -154,13 +155,13 @@ class DriveApi {
       headers: {
         ..._headers(token),
         'Content-Type': 'application/json; charset=UTF-8',
-        'X-Upload-Content-Type': 'application/json',
+        'X-Upload-Content-Type': mimeType,
         'X-Upload-Content-Length': '${bytes.length}',
       },
       body: jsonEncode({
         'name': name,
         'parents': [parentId],
-        'mimeType': 'application/json',
+        'mimeType': mimeType,
         'appProperties': appProperties,
       }),
     );
@@ -171,7 +172,7 @@ class DriveApi {
     }
     final res = await _client.put(
       Uri.parse(session),
-      headers: {'Content-Type': 'application/json'},
+      headers: {'Content-Type': mimeType},
       body: bytes,
     );
     _throwIfError(res);

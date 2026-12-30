@@ -77,22 +77,9 @@ class AppNotifications {
   }) {
     final from = remote.deviceName ?? 'another phone';
     return _show(
-      _newBackupId + 10 * app.index,
+      _newBackupId + 10 * app.notificationSlot,
       'New ${app.name} backup from $from',
-      switch (app) {
-        SyncApp.xpenc =>
-          'Open XPENC to take it in — it does by itself, or asks first if '
-              'this phone has changes of its own. Backups from this phone '
-              'wait until then.',
-        SyncApp.planr =>
-          'Open PLANR to take it in — it does by itself, or asks first if '
-              'this phone has changes of its own. Backups from this phone '
-              'wait until then.',
-        // Restoring replaces everything in FITNS, so it never does by itself.
-        SyncApp.fitns =>
-          'Open FITNS to look at it and restore it. Backups from this phone '
-              'wait until then.',
-      },
+      app.newBackupHint,
     );
   }
 
@@ -101,7 +88,7 @@ class AppNotifications {
     SyncApp app = SyncApp.xpenc,
   }) {
     return _show(
-      _problemId + 10 * app.index,
+      _problemId + 10 * app.notificationSlot,
       '${app.name} backup paused',
       reason,
     );
