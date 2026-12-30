@@ -1,6 +1,8 @@
 /// Build-time configuration. Values come from `--dart-define` (or
 /// `--dart-define-from-file`) at build/run time — never hardcode a
-/// Supabase key or GitHub identifier here, and never commit one to git.
+/// Supabase key or GitHub identifier here, and never commit one to git. The
+/// one exception is `tool/fdroid/dart_define.json`: F-Droid builds from this
+/// repo alone, so the official project's public values have to be in it.
 ///
 /// Run with, e.g.:
 ///   flutter run --dart-define=SUPABASE_URL=https://xxxx.supabase.co \

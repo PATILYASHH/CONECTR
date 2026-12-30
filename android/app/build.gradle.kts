@@ -1,3 +1,4 @@
+import com.android.build.api.variant.FilterConfiguration
 import java.io.FileInputStream
 import java.util.Properties
 
@@ -46,6 +47,13 @@ android {
         versionName = flutter.versionName
     }
 
+    // No list of dependencies in the APK: it's encrypted for Google Play
+    // alone, and F-Droid refuses blobs nobody else can read.
+    dependenciesInfo {
+        includeInApk = false
+        includeInBundle = false
+    }
+
     signingConfigs {
         if (hasReleaseKeystore) {
             create("release") {
@@ -64,6 +72,23 @@ android {
             } else {
                 signingConfigs.getByName("debug")
             }
+        }
+    }
+}
+
+// F-Droid gets an APK per kind of processor (`--split-per-abi`), and each
+// needs a version code of its own: the one in pubspec.yaml times ten, plus
+// the number here. Its recipe counts the same way (docs/fdroid). The one APK
+// on GitHub is for every processor and keeps pubspec.yaml's own.
+val abiCodes = mapOf("armeabi-v7a" to 1, "arm64-v8a" to 2, "x86_64" to 3)
+
+androidComponents {
+    onVariants(selector().all()) { variant ->
+        variant.outputs.forEach { output ->
+            val abi = output.filters
+                .find { it.filterType == FilterConfiguration.FilterType.ABI }
+                ?.identifier
+            abiCodes[abi]?.let { output.versionCode.set(flutter.versionCode * 10 + it) }
         }
     }
 }

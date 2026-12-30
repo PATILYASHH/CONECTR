@@ -48,7 +48,9 @@ These are invariants, not preferences. PRs that break them will not be merged:
    backup file in the shared folder. It never opens XPENC's database or
    private storage.
 2. **No secrets in the repo.** Supabase URL and anon key come from
-   `--dart-define` only. Never commit `dart_define.local.json`,
+   `--dart-define` only (the official project's, both public, are also in
+   `tool/fdroid/dart_define.json` for F-Droid). Never commit
+   `dart_define.local.json`,
    `android/key.properties`, a keystore, or a token. Never add a Supabase
    `service_role` key anywhere in the app.
 3. **Database changes are new migrations.** Add a new timestamped file under

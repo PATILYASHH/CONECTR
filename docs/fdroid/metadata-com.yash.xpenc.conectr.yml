@@ -1,0 +1,113 @@
+# F-Droid's recipe for CONECTR, to copy into fdroiddata as
+# metadata/com.yash.xpenc.conectr.yml. See README.md beside it.
+#
+# Before submitting: fill in the released version, its codes (build number
+# × 10 + 1, 2, 3) and its commit, and delete these comments.
+AntiFeatures:
+  NonFreeNet:
+    en-US: Backups can go to GitHub, and AI apps such as Claude and ChatGPT can
+      be connected. Both are optional.
+  TetheredNet:
+    en-US: Sign-in, friends and ExoCloud use ExoSynk Labs' server. Its code is
+      in the same repository, but another server can only be set when building
+      the app.
+Categories:
+  - Cloud Storage & File Sync
+License: MIT
+AuthorName: Yash Patil
+AuthorWebSite: https://github.com/PATILYASHH
+WebSite: https://conectr.exosynk.com
+SourceCode: https://github.com/PATILYASHH/CONECTR
+IssueTracker: https://github.com/PATILYASHH/CONECTR/issues
+Changelog: https://github.com/PATILYASHH/CONECTR/releases
+
+AutoName: Connector
+
+RepoType: git
+Repo: https://github.com/PATILYASHH/CONECTR.git
+
+Builds:
+  - versionName: 1.10.0
+    versionCode: 211
+    commit: 0000000000000000000000000000000000000000
+    output: build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk
+    srclibs:
+      - flutter@stable
+    rm:
+      - supabase
+      - website
+    prebuild:
+      - flutterVersion=$(sed -n -E "s/.*flutter-version:\ '([0-9][^']*)'/\1/p" .github/workflows/release.yml)
+      - '[[ $flutterVersion ]]'
+      - git -C $$flutter$$ checkout -f $flutterVersion
+      - tool/fdroid/prepare.sh
+      - export PUB_CACHE=$(pwd)/.pub-cache
+      - $$flutter$$/bin/flutter config --no-analytics
+      - $$flutter$$/bin/flutter pub get --enforce-lockfile
+    scandelete:
+      - .pub-cache
+    build:
+      - export PUB_CACHE=$(pwd)/.pub-cache
+      - $$flutter$$/bin/flutter build apk --release --split-per-abi --target-platform=android-arm
+        --dart-define-from-file=tool/fdroid/dart_define.json
+    ndk: 28.2.13676358
+
+  - versionName: 1.10.0
+    versionCode: 212
+    commit: 0000000000000000000000000000000000000000
+    output: build/app/outputs/flutter-apk/app-arm64-v8a-release.apk
+    srclibs:
+      - flutter@stable
+    rm:
+      - supabase
+      - website
+    prebuild:
+      - flutterVersion=$(sed -n -E "s/.*flutter-version:\ '([0-9][^']*)'/\1/p" .github/workflows/release.yml)
+      - '[[ $flutterVersion ]]'
+      - git -C $$flutter$$ checkout -f $flutterVersion
+      - tool/fdroid/prepare.sh
+      - export PUB_CACHE=$(pwd)/.pub-cache
+      - $$flutter$$/bin/flutter config --no-analytics
+      - $$flutter$$/bin/flutter pub get --enforce-lockfile
+    scandelete:
+      - .pub-cache
+    build:
+      - export PUB_CACHE=$(pwd)/.pub-cache
+      - $$flutter$$/bin/flutter build apk --release --split-per-abi --target-platform=android-arm64
+        --dart-define-from-file=tool/fdroid/dart_define.json
+    ndk: 28.2.13676358
+
+  - versionName: 1.10.0
+    versionCode: 213
+    commit: 0000000000000000000000000000000000000000
+    output: build/app/outputs/flutter-apk/app-x86_64-release.apk
+    srclibs:
+      - flutter@stable
+    rm:
+      - supabase
+      - website
+    prebuild:
+      - flutterVersion=$(sed -n -E "s/.*flutter-version:\ '([0-9][^']*)'/\1/p" .github/workflows/release.yml)
+      - '[[ $flutterVersion ]]'
+      - git -C $$flutter$$ checkout -f $flutterVersion
+      - tool/fdroid/prepare.sh
+      - export PUB_CACHE=$(pwd)/.pub-cache
+      - $$flutter$$/bin/flutter config --no-analytics
+      - $$flutter$$/bin/flutter pub get --enforce-lockfile
+    scandelete:
+      - .pub-cache
+    build:
+      - export PUB_CACHE=$(pwd)/.pub-cache
+      - $$flutter$$/bin/flutter build apk --release --split-per-abi --target-platform=android-x64
+        --dart-define-from-file=tool/fdroid/dart_define.json
+    ndk: 28.2.13676358
+
+AutoUpdateMode: Version
+UpdateCheckMode: Tags ^v[0-9.]+$
+VercodeOperation:
+  - '%c * 10 + 1'
+  - '%c * 10 + 2'
+  - '%c * 10 + 3'
+UpdateCheckData: pubspec.yaml|version:\s.+\+(\d+)|.|version:\s(.+)\+
+CurrentVersion: 1.10.0
+CurrentVersionCode: 213

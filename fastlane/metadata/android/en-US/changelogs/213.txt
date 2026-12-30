@@ -1,0 +1,2 @@
+CONECTR on F-Droid.
+• Back up any app: choose the folder it saves its backups to, and CONECTR keeps the newest one in your GitHub and brings it back on another phone

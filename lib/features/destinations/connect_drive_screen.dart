@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../core/apps/sync_app.dart';
 import '../../core/google/drive_backup_store.dart';
 import '../../core/google/google_auth.dart';
 import '../../core/providers.dart';
@@ -31,7 +30,7 @@ class _ConnectDriveScreenState extends ConsumerState<ConnectDriveScreen> {
       final email = await GoogleAuth.connectDrive();
       final store = ref.read(secureStoreProvider);
       await store.setDriveEmail(email);
-      for (final app in SyncApp.values) {
+      for (final app in await store.getApps()) {
         await store.updateSyncState((s) {
           if (s.problemNeedsReconnect) s.clearProblem();
         }, app: app);
@@ -52,20 +51,37 @@ class _ConnectDriveScreenState extends ConsumerState<ConnectDriveScreen> {
     }
   }
 
+  void _change() => Navigator.of(context).push(
+    MaterialPageRoute<void>(
+      builder: (_) => const ChooseDestinationScreen(changing: true),
+    ),
+  );
+
   @override
   Widget build(BuildContext context) {
+    // The account may have chosen Drive on a phone that can use it.
+    if (!ref.watch(googleAvailableProvider)) {
+      return StepPage(
+        title: 'Google Drive',
+        picture: const Icon(Icons.cloud_off_outlined, size: 56),
+        heading: "This version of Connector can't use Google Drive",
+        text:
+            'Your apps back up to Google Drive, which needs a part of Android '
+            "made by Google that this version leaves out. You can switch to "
+            'ExoCloud or GitHub: all your phones back up there from then on, '
+            'and your backups in Drive stay where they are. To keep using '
+            "Drive, install Connector from its GitHub page instead.",
+        children: [
+          FilledButton(
+            onPressed: _change,
+            child: const Text('Change backup storage'),
+          ),
+        ],
+      );
+    }
     return StepPage(
       title: 'Google Drive',
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).push(
-            MaterialPageRoute<void>(
-              builder: (_) => const ChooseDestinationScreen(changing: true),
-            ),
-          ),
-          child: const Text('Change'),
-        ),
-      ],
+      actions: [TextButton(onPressed: _change, child: const Text('Change'))],
       picture: const Icon(Icons.add_to_drive, size: 56),
       heading: 'Back up to Google Drive',
       text:

@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../core/config/app_config.dart';
 import '../../core/providers.dart';
 import '../../core/supabase/auth_service.dart';
 import '../../core/widgets/app_page.dart';
@@ -61,6 +60,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
       if (message != null) setState(() => _error = message);
     });
 
+    final google = ref.watch(googleAvailableProvider);
     return StepPage(
       picture: Image.asset(
         'assets/logo.png',
@@ -70,11 +70,12 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
       ),
       heading: 'Connector',
       text:
-          'Your apps stay offline. Connector backs them up to your Google '
-          'Drive, ExoCloud or GitHub, and syncs them across your phones.',
+          'Your apps stay offline. Connector backs them up to '
+          '${google ? 'your Google Drive, ' : ''}ExoCloud or GitHub, and '
+          'syncs them across your phones.',
       error: _error,
       children: [
-        if (AppConfig.googleConfigured) ...[
+        if (google) ...[
           FilledButton.icon(
             onPressed: _launching ? null : _signInWithGoogle,
             icon: const Icon(Icons.account_circle_outlined),

@@ -1,0 +1,23 @@
+Your apps stay offline. CONECTR goes online for them.
+
+Some apps never ask for internet access, which keeps your data on your phone, and leaves it there when the phone is lost, reset or replaced. CONECTR is the separate, optional app that solves this. It takes the backup file an app writes, stores it where you choose, and brings it back on your other phones. It never opens an app's own database.
+
+<b>Works with any app that saves backup files</b>
+XPENC (money), PLANR (planner) and FITNS (fitness) are built in: on another phone they take the newest backup in by themselves. For any other app, choose the folder it saves its backups to. CONECTR uploads the newest file, up to 25 MB, and puts it back on another phone, where you import it in the app.
+
+<b>You choose where backups go</b>
+• ExoCloud: kept by ExoSynk Labs, encrypted on your phone before it's uploaded (AES-256-GCM). Only you hold the key. Free during beta. For the built-in apps.
+• GitHub: a private repository in your own account, with every backup in its history. For any app.
+
+<b>Careful with your data</b>
+A phone never uploads over a newer backup it hasn't taken in yet, so an old phone can't wipe out what you added on another.
+
+<b>More, if you want it</b>
+• Friends: find people by exact username and keep a shared list of who owes whom, the same on both phones.
+• AI apps: let Claude, ChatGPT or another AI app read what you choose to share and suggest entries. It's off until you turn it on, and nothing changes in your apps until you accept it.
+
+<b>Good to know</b>
+• You need an account: sign in with an email address or GitHub. Accounts, friends and ExoCloud run on ExoSynk Labs' server. Its code is in the same repository, and you can build CONECTR for a server of your own.
+• This version has no Google sign-in and no Google Drive, because both need Google Play Services. The APK on CONECTR's GitHub page has them. If you signed up with Google, sign in here with the same email address.
+• Backups in GitHub are stored as the app wrote them. If an app can encrypt its backups, turn that on there.
+• No ads, no analytics, no tracking.
