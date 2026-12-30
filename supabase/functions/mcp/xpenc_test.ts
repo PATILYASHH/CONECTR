@@ -87,6 +87,43 @@ Deno.test("an Auto payment starts today or later, wherever the phone is", () => 
   assertThrows(() => rule("2026-12-28"), Error, "today or later");
 });
 
+Deno.test("a designed budget carries its categories and limits", () => {
+  const phone = { ...s, canDesign: true };
+  const design = (a: Record<string, unknown>, on = phone as typeof s) =>
+    make("propose_xpenc_budget_design", { name: "50/30/20", ...a }, on);
+  const needs = {
+    name: "Needs",
+    emoji: "🏠",
+    color: "#2563EB",
+    subcategories: [{ name: "Rent", limitMinor: 1500000 }],
+  };
+  assertEquals(
+    design({ categories: [needs, { name: "Food", limitMinor: 800000 }] }),
+    {
+      payload: {
+        name: "50/30/20",
+        categories: [{
+          name: "Needs",
+          icon: "emoji:🏠",
+          color: "#2563EB",
+          children: [{ name: "Rent", color: "#2563EB", limit: 1500000 }],
+        }, { name: "Food", limit: 800000 }],
+      },
+      summary: 'Set up the budget "50/30/20" with 3 categories',
+    },
+  );
+  design({ categories: [{ name: "Food" }], totalMinor: 100 });
+  const refused = (a: Record<string, unknown>, why: string) =>
+    assertThrows(() => design(a), Error, why);
+  refused({ categories: [{ name: "Food" }] }, "limitMinor");
+  refused({ categories: [{ ...needs, limitMinor: 5 }] }, "not both");
+  refused({ categories: [needs, { ...needs, name: "needs" }] }, "twice");
+  refused({ categories: [needs], totalMinor: 5 }, "more than the total");
+  refused({ categories: [needs], startDate: "2027-01-01" }, "both");
+  // An XPENC that doesn't know it could only refuse it.
+  assertThrows(() => design({ categories: [needs] }, s), Error, "update");
+});
+
 Deno.test("a trip can't end before it starts", () => {
   const trip = (startDate: string, endDate: string) =>
     make("propose_xpenc_trip", { name: "Goa", startDate, endDate });

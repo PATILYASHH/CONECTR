@@ -130,6 +130,7 @@ const INSTRUCTIONS =
 - When the user says what they ate, drank, weighed or trained, queue it with the matching propose_fitns_* tool. Estimate a food's calories and macros yourself if they don't give them.
 - Coordinates are WGS84 lat/lon in degrees; distances in metres.
 - XPENC has two kinds of budget: one limit per category, and the user's own named budgets ("2027"), each with its own categories and limits. They don't affect each other. To plan a new year or try something out, propose a new named budget; don't change the category ones unless asked.
+- Asked to design or set up a budget, or to sort out categories: look at xpenc_accounts (categories) and what was spent, agree on the plan with the user, then queue it once with propose_xpenc_budget_design. It makes the missing categories, the limits and a reusable template together.
 - Money is in minor units (paise/cents) in *Minor fields; amount fields are formatted text. Dates are YYYY-MM-DD.
 - Call get_status first if you're unsure what is shared.`;
 

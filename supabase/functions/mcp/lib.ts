@@ -67,6 +67,8 @@ export interface XpencSnapshot {
   writes?: Record<string, string>;
   /** The actions XPENC does without asking the user. */
   without?: string[];
+  /** This XPENC takes a whole budget with its categories. */
+  canDesign?: boolean;
   accounts: XAccount[];
   categories: XCategory[];
   transactions: XTransaction[];

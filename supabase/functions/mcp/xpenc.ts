@@ -58,7 +58,141 @@ function account(s: XpencSnapshot, id: number) {
   return a;
 }
 
+const look = {
+  name,
+  emoji: z.string().trim().min(1).max(16).optional().describe(
+    "One emoji, its icon if the category is new",
+  ),
+  limitMinor: minor.optional(),
+};
+const colour = z.string().regex(/^#[0-9a-fA-F]{6}$/);
+
+interface DesignSub {
+  name: string;
+  emoji?: string;
+  limitMinor?: number;
+}
+interface DesignMain extends DesignSub {
+  color?: string;
+  subcategories?: DesignSub[];
+}
+
+/** What's wrong with a designed budget, or null. */
+function checkDesign(mains: DesignMain[], total?: number): string | null {
+  const twice = (names: string[]) => {
+    const seen = new Set<string>();
+    return names.find((n) => {
+      const key = n.trim().toLowerCase();
+      return seen.has(key) || !seen.add(key);
+    });
+  };
+  const main = twice(mains.map((m) => m.name));
+  if (main) return `"${main}" is a main category twice`;
+  let sum = 0;
+  let missing: string | undefined;
+  let limits = 0;
+  let count = 0;
+  for (const m of mains) {
+    const subs = m.subcategories ?? [];
+    const sub = twice(subs.map((c) => c.name));
+    if (sub) return `"${sub}" is in "${m.name}" twice`;
+    const onSubs = subs.some((c) => c.limitMinor != null);
+    if (onSubs && m.limitMinor != null) {
+      return `give "${m.name}" a limit or its subcategories, not both: a main category's limit already covers them`;
+    }
+    count += 1 + subs.length;
+    for (const c of onSubs ? subs : [m]) {
+      if (c.limitMinor == null) missing ??= c.name;
+      else {
+        sum += c.limitMinor;
+        limits++;
+      }
+    }
+  }
+  if (count > 100) return "at most 100 categories";
+  if (total == null && missing) {
+    return `give "${missing}" a limitMinor, or set totalMinor`;
+  }
+  if (!limits && total == null) return "a budget needs limits, or a total";
+  return total != null && sum > total
+    ? "the limits add up to more than the total"
+    : null;
+}
+
 export const XPENC_SUGGESTS: XpencTool[] = [
+  {
+    name: "propose_xpenc_budget_design",
+    title: "Suggest a whole XPENC budget, categories included",
+    description:
+      "Queues a complete named budget as one suggestion: main categories, their subcategories and the limits. XPENC makes the ones that are missing and saves the structure as a category template. Use the exact names from xpenc_accounts for categories the user has: those are kept, and a main category named as a subcategory here is moved there with its history. Nothing is deleted. Always waits for the user, whatever they allowed.",
+    module: "budgets",
+    moduleName: "Budgets",
+    action: "design_budget",
+    changes: true,
+    input: z.object({
+      name: z.string().trim().min(1).max(60).describe(
+        "Of the budget and the template",
+      ),
+      categories: z.array(z.object({
+        ...look,
+        color: colour.optional().describe("Like #2563EB"),
+        subcategories: z.array(z.object(look)).max(40).optional(),
+      })).min(1).max(40).describe(
+        "Money-out main categories. Put each limit on a main category, or on all of its subcategories",
+      ),
+      totalMinor: minor.optional().describe(
+        "One limit over everything. Leave out to use the sum of the limits",
+      ),
+      startDate: day.optional(),
+      endDate: day.optional(),
+      renewsMonthly: z.boolean().optional().describe(
+        "With dates: true if the limits are per month",
+      ),
+      note: z.string().max(200).optional(),
+    }),
+    make: (s, { categories, totalMinor, ...a }) => {
+      if (!s.canDesign) {
+        throw new ToolError(
+          "This XPENC can't take a whole budget yet, so nothing was queued. The user needs to update XPENC and open it once.",
+        );
+      }
+      days(a, "startDate", "endDate");
+      if ((a.startDate == null) !== (a.endDate == null)) {
+        throw new ToolError("give both startDate and endDate");
+      }
+      if (a.startDate != null && a.endDate < a.startDate) {
+        throw new ToolError("endDate is before startDate");
+      }
+      const mains = categories as DesignMain[];
+      const bad = checkDesign(mains, totalMinor);
+      if (bad) throw new ToolError(bad);
+      const item = (c: DesignSub, color?: string) => ({
+        name: c.name,
+        ...(c.emoji && { icon: `emoji:${c.emoji}` }),
+        ...(color && { color }),
+        ...(c.limitMinor != null && { limit: c.limitMinor }),
+      });
+      const count = mains.reduce(
+        (n, m) => n + 1 + (m.subcategories?.length ?? 0),
+        0,
+      );
+      return {
+        payload: {
+          ...a,
+          ...(totalMinor != null && { amount: totalMinor }),
+          categories: mains.map((m) => ({
+            ...item(m, m.color),
+            ...(m.subcategories?.length && {
+              children: m.subcategories.map((c) => item(c, m.color)),
+            }),
+          })),
+        },
+        summary: `Set up the budget "${a.name}" with ${count} ${
+          count === 1 ? "category" : "categories"
+        }`,
+      };
+    },
+  },
   {
     name: "propose_xpenc_account",
     title: "Suggest an XPENC account",
